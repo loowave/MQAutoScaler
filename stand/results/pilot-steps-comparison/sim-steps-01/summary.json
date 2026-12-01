@@ -1,0 +1,12 @@
+{
+  "planned": 18025,
+  "generated": 18025,
+  "kafka_accepted": 16975,
+  "written": 16975,
+  "producer_dropped": 1050,
+  "kafka_expired": 0,
+  "peak_kafka_backlog": 2250,
+  "final_kafka_backlog": 0,
+  "first_zero_backlog_after_load_s": 156,
+  "metric_points": 176
+}

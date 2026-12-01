@@ -1,0 +1,18 @@
+{
+  "run_id": "pilot-steps-02",
+  "backend": "stand",
+  "start_utc": "2026-12-01T19:12:56.184038+00:00",
+  "end_utc": "2026-12-01T19:16:31.891552+00:00",
+  "step_s": 5,
+  "window_s": 30,
+  "processor_replicas": 2,
+  "kafka_partitions": 6,
+  "event_payload_bytes": 512,
+  "cpu_limits": {
+    "ingest": 1.5,
+    "kafka": 2,
+    "processor_per_replica": 0.5,
+    "postgres": 1
+  },
+  "profile_sha256": "8a6bdce4ea12ed40064d0546d4a6ce453ba800d081c3e166ed9440dbbdbf49ee"
+}
