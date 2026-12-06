@@ -10,11 +10,11 @@ retry of rejected remainders.
 from __future__ import annotations
 
 from dataclasses import replace
-from typing import Iterable
+from typing import Any, Iterable, Mapping
 
 from .delivery import AdmissionResult, Delivery, DeliveryAttempt
 from .model import Batch, CausedInteraction, Interaction, TrafficSpec
-from .observations import NodeObservation, ObservationStore
+from .observations import NodeObservation, ObservationStore, normalize_labels
 from .proxy import Proxy
 from .resources import ResourceSettings, ResourceUsage
 from .tasks import Task, TaskEntry
@@ -37,16 +37,17 @@ class Node:
         *,
         settings: ResourceSettings | None = None,
         observation_retention: float = 60.0,
-        observation_window: float = 1.0,
     ) -> None:
         if not node_id:
             raise ValueError("node id must be non-empty")
         self.id = node_id
         self.settings = settings if settings is not None else ResourceSettings()
         self.usage = ResourceUsage()
-        self.observations = ObservationStore(
-            retention=observation_retention, window=observation_window
-        )
+        self.observations = ObservationStore(retention=observation_retention)
+        # Scrape-style labels merged into this node's exported series.  The
+        # config builder installs them after construction so custom factories
+        # do not need an extra keyword.
+        self.labels: dict[str, str] = {}
         self.interactions: dict[str, Interaction] = {}
         for interaction in interactions:
             self._register(interaction)
@@ -56,6 +57,56 @@ class Node:
         # Optional per-node routing derived from the service graph.  When a
         # caused interaction has no route here, its declared receivers are used.
         self.routes: dict[str, tuple[str, ...]] = {}
+        # Cumulative totals for Prometheus-style counters.
+        self._counter_totals: dict[tuple[str, tuple[tuple[str, str], ...]], float] = {}
+        # A node may depend on another node's latency model (HTTP front on the
+        # broker, consumer on the database).  Config resolves it after build.
+        self.upstream: Node | None = None
+
+    # -- labelled metrics ----------------------------------------------
+
+    def record_counter(
+        self, now: float, name: str, delta: float, **labels: str
+    ) -> float:
+        """Add ``delta`` to a cumulative counter and record the new total."""
+        return self._record_counter(now, name, delta, labels)
+
+    def _record_counter(
+        self, now: float, name: str, delta: float, labels: Mapping[str, Any]
+    ) -> float:
+        """Counter recording with labels passed as a mapping.
+
+        Some exporters label series with ``name`` (k6 does), which cannot be
+        passed as a keyword argument without colliding with the method
+        parameter; those callers use this form instead.
+        """
+        key = (name, normalize_labels(labels))
+        total = self._counter_totals.get(key, 0.0) + float(delta)
+        self._counter_totals[key] = total
+        self.observations.record_series(now, name, total, key[1])
+        return total
+
+    def record_gauge(
+        self, now: float, name: str, value: float, **labels: str
+    ) -> None:
+        """Record a level (last sample at a timestamp wins in the exporter)."""
+        self.observations.record_series(now, name, float(value), labels)
+
+    def record_observation(
+        self, now: float, name: str, value: float, **labels: str
+    ) -> None:
+        """Record one raw histogram observation (seconds, usually)."""
+        self.observations.record_series(now, name, float(value), labels)
+
+    def record_observations(
+        self,
+        now: float,
+        name: str,
+        values: Iterable[float],
+        **labels: str,
+    ) -> None:
+        """Record many raw observations that share labels in one timestamp."""
+        self.observations.record_series_many(now, name, values, labels)
 
     # -- construction --------------------------------------------------
 
@@ -115,9 +166,9 @@ class Node:
                             profile=spec.profile,
                             attempt_number=spec.attempt,
                             deadline=spec.deadline,
+                            arrived_at=spec.arrived_at,
                         )
                     )
-                    self.observations.record_metric(now, "sent_messages", spec.count)
 
     def receive(self, delivery: Delivery, now: float) -> int:
         """Accept a prefix of the delivered batch and add caused work.
@@ -133,11 +184,10 @@ class Node:
 
         if accepted > 0:
             self.on_accept(delivery, accepted_batch, now)
-            self._add_caused_work(delivery.interaction, accepted_batch, now)
+            self._add_caused_work(
+                delivery.interaction, accepted_batch, now, delivery.arrived_at
+            )
 
-        self.observations.record_metric(now, "accepted_messages", accepted)
-        if accepted < requested:
-            self.observations.record_metric(now, "rejected_messages", requested - accepted)
         self.observations.log(
             now,
             "received",
@@ -157,7 +207,6 @@ class Node:
         attempt = result.attempt
         task = self.tasks[attempt.task]
 
-        self.observations.record_metric(now, "confirmed_messages", result.accepted)
         self.on_result(task, result, now)
 
         if result.rejected == 0:
@@ -182,7 +231,6 @@ class Node:
                     )
                 ],
             )
-            self.observations.record_metric(now, "retried_messages", result.rejected)
             self.observations.log(
                 now,
                 "retry_scheduled",
@@ -193,7 +241,6 @@ class Node:
                 due=now + retry.delay,
             )
         else:
-            self.observations.record_metric(now, "dropped_messages", result.rejected)
             self.observations.log(
                 now,
                 "work_dropped",
@@ -235,7 +282,13 @@ class Node:
 
     # -- caused work ---------------------------------------------------
 
-    def _add_caused_work(self, interaction_name: str, accepted: Batch, now: float) -> None:
+    def _add_caused_work(
+        self,
+        interaction_name: str,
+        accepted: Batch,
+        now: float,
+        arrived_at: float | None = None,
+    ) -> None:
         interaction = self.interactions.get(interaction_name)
         if interaction is None:
             raise KeyError(
@@ -253,12 +306,12 @@ class Node:
                     count=count,
                     profile=caused.profile,
                     deadline=self._deadline(due, caused),
+                    arrived_at=arrived_at,
                 )
                 for receiver in receivers
             ]
             task = self.tasks[caused.interaction.name]
             task.add_work(due, specs)
-            self.observations.record_metric(now, "caused_messages", count)
             self.observations.log(
                 now,
                 "caused_work_added",
@@ -290,7 +343,8 @@ class Node:
         return self.observations.snapshot(self.id, self.settings)
 
     def recent_metrics(self) -> dict[str, float]:
-        return self.observations.latest_metrics()
+        """Latest value per series, keyed by ``name{label=value,...}``."""
+        return self.observations.latest_series()
 
     def recent_logs(self):
         return self.observations.logs()

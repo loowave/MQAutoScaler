@@ -24,6 +24,7 @@ class DeliveryAttempt:
     profile: SendingProfile
     attempt_number: int = 1
     deadline: float | None = None
+    arrived_at: float | None = None
     seq: int = -1
 
     def __post_init__(self) -> None:
@@ -41,6 +42,7 @@ class Delivery:
     receiver: str
     interaction: str
     batch: Batch
+    arrived_at: float | None = None
 
 
 @dataclass(frozen=True)

@@ -1,0 +1,12 @@
+# Open-loop replay of the fixed profile format: one row per tick, one column
+# per endpoint.  The file has no header and no time column.
+producers:
+  - id: load
+    profile:
+      path: profiles/steps.csv
+      columns:
+        - name: publish
+          node: ingest
+          interaction: publish
+    batch_size: 5
+    bytes_per_message: 256

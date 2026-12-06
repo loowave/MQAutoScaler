@@ -25,7 +25,6 @@ nodes:
       network_per_instance: 500000    # virtual bytes per tick and instance
     observation:
       retention: 120.0
-      window: 1.0
     params:
       write_interaction: topic_write
       read_interaction: topic_read

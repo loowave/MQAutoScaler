@@ -6,7 +6,7 @@ from typing import Mapping
 
 from .delivery import AdmissionResult
 from .node import Node
-from .observations import MetricSample, NodeObservation, UsageSample
+from .observations import NodeObservation, SeriesSample, UsageSample
 from .proxy import Proxy
 from .timeutil import TIME_EPSILON
 
@@ -20,13 +20,13 @@ class ExperimentManager:
        A node returning from that call is the readiness acknowledgment.
     2. Only after every node returned, ``proxy.deliver(now)`` orders the tick's
        attempts, calls ``receive()`` on receivers and relays the results.
-    3. Metric samples recorded during the tick are appended to
-       ``manager.metrics``, observations are pruned against simulated time and
-       the clock advances.
+    3. Series samples recorded during the tick are appended to
+       ``manager.series``, end-of-tick usage is snapshotted and observations
+       are pruned against simulated time; then the clock advances.
 
-    ``manager.metrics`` is the experiment-wide metric history for now: it keeps
-    every sample for the whole run, independent of per-node observation
-    retention.  This makes it suitable for after-the-fact plotting.
+    ``manager.series`` is the experiment-wide history for now: it keeps every
+    sample for the whole run, independent of per-node observation retention.
+    This makes it suitable for after-the-fact Prometheus materialisation.
 
     ``now`` is computed as ``start + step * tick`` so repeated addition does not
     accumulate floating-point drift.
@@ -46,12 +46,11 @@ class ExperimentManager:
         self.proxy = proxy if proxy is not None else Proxy()
         self._nodes: dict[str, Node] = {}
         self._step = 0
-        # node id -> metric name -> samples, in simulated-time order.  Unlike
-        # per-node observation stores this history is not pruned.
-        self.metrics: dict[str, dict[str, list[MetricSample]]] = {}
-        self._metric_cursors: dict[str, float | None] = {}
-        # node id -> end-of-tick resource usage snapshots (also unpruned).
+        # node id -> end-of-tick resource usage snapshots (unpruned).
         self.usage: dict[str, list[UsageSample]] = {}
+        # node id -> labelled Prometheus-style series samples (unpruned).
+        self.series: dict[str, list[SeriesSample]] = {}
+        self._series_cursors: dict[str, float | None] = {}
 
     @property
     def now(self) -> float:
@@ -70,9 +69,9 @@ class ExperimentManager:
         if node.id in self._nodes:
             raise ValueError(f"duplicate node id {node.id!r}")
         self._nodes[node.id] = node
-        self.metrics.setdefault(node.id, {})
-        self._metric_cursors.setdefault(node.id, None)
         self.usage.setdefault(node.id, [])
+        self.series.setdefault(node.id, [])
+        self._series_cursors.setdefault(node.id, None)
         return node
 
     def node(self, node_id: str) -> Node:
@@ -90,7 +89,7 @@ class ExperimentManager:
 
         results = self.proxy.deliver(self._nodes, now)
 
-        self._collect_metrics(now)
+        self._collect_series(now)
 
         for node in self._nodes.values():
             node.observations.record_usage(now, node.usage)
@@ -117,19 +116,25 @@ class ExperimentManager:
         """Collect the current observation snapshot from every node."""
         return {node_id: node.observe() for node_id, node in self._nodes.items()}
 
-    def metric_samples(self, node_id: str, name: str) -> tuple[MetricSample, ...]:
-        """All stored samples of one metric for one node."""
-        return tuple(self.metrics.get(node_id, {}).get(name, ()))
-
     def usage_samples(self, node_id: str) -> tuple[UsageSample, ...]:
         """All stored end-of-tick resource usage snapshots for one node."""
         return tuple(self.usage.get(node_id, ()))
 
-    def _collect_metrics(self, now: float) -> None:
-        """Move samples recorded during this tick from nodes into manager state."""
+    def series_samples(
+        self, node_id: str, name: str | None = None
+    ) -> tuple[SeriesSample, ...]:
+        """All stored labelled samples of one node, optionally one metric name."""
+        return tuple(
+            sample
+            for sample in self.series.get(node_id, ())
+            if name is None or sample.name == name
+        )
+
+    def _collect_series(self, now: float) -> None:
+        """Move series recorded during this tick from nodes into manager state."""
         for node_id, node in self._nodes.items():
-            cursor = self._metric_cursors.get(node_id)
-            samples = node.observations.metric_samples(since=cursor)
+            cursor = self._series_cursors.get(node_id)
+            samples = node.observations.series_samples(since=cursor)
             if cursor is not None:
                 # ``since`` is inclusive; only take samples recorded after the
                 # previous collection point.
@@ -138,7 +143,5 @@ class ExperimentManager:
                     for sample in samples
                     if sample.timestamp > cursor + TIME_EPSILON
                 )
-            series = self.metrics.setdefault(node_id, {})
-            for sample in samples:
-                series.setdefault(sample.name, []).append(sample)
-            self._metric_cursors[node_id] = now
+            self.series.setdefault(node_id, []).extend(samples)
+            self._series_cursors[node_id] = now

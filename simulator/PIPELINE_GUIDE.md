@@ -161,35 +161,34 @@ manager:
 ```
 
 Smaller ticks give finer interleaving; they do not change rates, because rates
-are defined in simulated seconds. Observation windows remain 1 second
-regardless of tick size.
+are defined in simulated seconds.
 
 ## 6. Load, run and plot
 
 ```python
 from pathlib import Path
-from mqsim import load_experiment
+from mqsim import Run
 from metric_plots import write_plots
 
-experiment = load_experiment(*sorted(Path("examples/pipeline").glob("*.yaml")))
-experiment.run(30)
+run = Run.from_yaml(*sorted(Path("examples/pipeline").glob("*.yaml")))
+run.advance(30)
 
-print(experiment.manager.now)
-print(experiment.node("kafka").recent_metrics())
+print(run.manager.now)
+print(run.node("kafka").recent_metrics())
 
-write_plots(experiment.manager, Path("examples/plots/mypipeline"))
+write_plots(run.manager, Path("examples/plots/mypipeline"))
 ```
 
-`load_experiment` merges the files in the order given — merge files freely
-(manager/topology/workload splits are conventional, not required). After
-running, `manager.metrics` and `manager.usage` hold unpruned histories for
+`load_experiment` / `Run.from_yaml` merge the files in the order given — merge
+files freely (manager/topology/workload splits are conventional, not required).
+After running, `manager.series` and `manager.usage` hold unpruned histories for
 plotting, while each node keeps its own retention-limited `observations`.
 
-`write_plots` writes one PNG per node: every metric recorded over simulated
-time plus `utilization_cpu/ram/disk/network` panels where capacity is
-configured. All executed ticks appear on the x-axis; ticks without a sample
-are zero-filled. Counter metrics are summed per tick; `backlog_messages` is
-treated as a level and plotted at its last value per tick.
+`write_plots` writes one PNG per node: every labelled series recorded over
+simulated time plus `utilization_cpu/ram/disk/network` panels where capacity is
+configured. All executed ticks appear on the x-axis; ticks without a sample are
+zero-filled. Raw histogram observations are plotted at their last value per
+tick.
 
 ## Checklist
 

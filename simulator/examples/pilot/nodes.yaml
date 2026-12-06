@@ -1,0 +1,83 @@
+nodes:
+  # HTTP front: 202 once the broker acknowledges, 503 when the write is rejected.
+  # Its response time includes the broker's produce latency.
+  ingest:
+    type: http
+    latency_from: kafka
+    resources:
+      instances: 2
+      cpu_per_instance: 1.0
+      ram_per_instance: 500000
+      network_per_instance: 200000
+    observation:
+      retention: 120.0
+    params:
+      capacity_per_instance_per_tick: 200
+      base_ms: 5.0
+      queue_coefficient: 1.0
+      route: /events
+      method: POST
+      success_code: 202
+      failure_code: 503
+      downstream_interaction: topic_write
+      cpu_per_message: 0.005
+
+  # Broker: generous write capacity, bounded read capacity for the group.
+  kafka:
+    type: kafka
+    resources:
+      instances: 3
+      cpu_per_instance: 1.0
+      ram_per_instance: 2000000
+      disk_per_instance: 2000000
+      network_per_instance: 500000
+    observation:
+      retention: 120.0
+    params:
+      write_interaction: topic_write
+      read_interaction: topic_read
+      write_capacity_per_tick: 5000
+      read_capacity_per_tick: 200
+      topic: events-raw
+      consumergroup: enricher
+      produce_base_ms: 1.0
+      produce_queue_coefficient: 4.0
+      cpu_per_message: 0.002
+      ram_bytes_per_message: 1024
+
+  # Enrichment consumer: processing time includes the database response.
+  enricher:
+    type: consumer
+    latency_from: postgres
+    resources:
+      instances: 2
+      cpu_per_instance: 1.0
+      ram_per_instance: 500000
+      network_per_instance: 100000
+    observation:
+      retention: 120.0
+    params:
+      capacity_per_instance_per_tick: 250
+      base_ms: 4.0
+      queue_coefficient: 1.0
+      topic: events-raw
+      downstream_interaction: db_write
+      cpu_per_message: 0.005
+
+  # Storage sink: one instance, write capacity tied to the processing time.
+  postgres:
+    type: postgres
+    resources:
+      instances: 1
+      cpu_per_instance: 2.0
+      ram_per_instance: 4000000
+      disk_per_instance: 10000000
+    observation:
+      retention: 120.0
+    params:
+      capacity_per_tick: 333
+      base_ms: 3.0
+      queue_coefficient: 1.0
+      db_name: postgres
+      op: write_result
+      sla_seconds: 30.0

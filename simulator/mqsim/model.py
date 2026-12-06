@@ -69,7 +69,9 @@ class TrafficSpec:
 
     ``count`` is the number of messages in the flow.  ``attempt`` and
     ``deadline`` carry retry state; freshly scheduled work starts at attempt 1
-    with no deadline.  A spec becomes one delivery attempt when it is dispatched.
+    with no deadline.  ``arrived_at`` is the simulated time the messages first
+    entered the system, carried through queues so end-to-end latency can be
+    measured at the sink.  A spec becomes one delivery attempt when dispatched.
     """
 
     receiver: str
@@ -77,6 +79,7 @@ class TrafficSpec:
     profile: SendingProfile = field(default_factory=SendingProfile)
     attempt: int = 1
     deadline: float | None = None
+    arrived_at: float | None = None
 
     def __post_init__(self) -> None:
         if not self.receiver:

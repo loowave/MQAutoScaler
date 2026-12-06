@@ -21,8 +21,12 @@ def load_pipeline2():
     return load_experiment(*sorted(PIPELINE2_DIR.glob("*.yaml")))
 
 
-def totals(node: Node, metric: str) -> float:
-    return sum(sample.value for sample in node.observations.metric_samples(metric))
+def dropped(node: Node) -> float:
+    return sum(
+        record.fields["rejected"]
+        for record in node.observations.logs()
+        if record.message == "work_dropped"
+    )
 
 
 def test_pipeline_topology_and_scaled_capacities():
@@ -60,15 +64,15 @@ def test_pipeline_flow_after_five_ticks():
     experiment.run(5)
 
     # 180 messages/tick reach the backend from t=1..4.
-    assert totals(backend, "accepted_messages") == 720
+    assert backend.usage.messages == 720
     # The backend writes the same volume to Kafka from t=2..4.
-    assert totals(kafka, "accepted_messages") == 540
+    assert kafka.usage.messages == 540
     # Kafka serves 150 messages/tick, so it falls behind 30 messages/tick.
-    assert totals(kafka, "drained_messages") == 300
+    assert kafka.drained_messages == 300
     assert kafka.backlog_messages == 240
     # The consumer forwards reads, the database stores them, one tick later.
-    assert totals(consumer, "accepted_messages") == 300
-    assert totals(postgres, "accepted_messages") == 150
+    assert consumer.usage.messages == 300
+    assert postgres.usage.messages == 150
 
     # Traffic drives per-instance resource utilization.  These are end-of-tick
     # snapshots: the backend processed 180 messages in the last tick, Kafka
@@ -87,17 +91,14 @@ def test_pipeline_flow_after_five_ticks():
     )["disk"] == pytest.approx(150 * 1024 / 10_000_000)
 
     # Nothing overflows in the reference scenario.
-    for node in (backend, kafka, consumer, postgres):
-        assert not node.observations.metric_samples("dropped_messages")
+    for node in experiment.nodes.values():
+        assert dropped(node) == 0
 
-    backlog_windows = kafka.observations.metric_windows("backlog_messages")
-    assert [(window.start, window.last) for window in backlog_windows] == [
-        (0.0, 0.0),
-        (1.0, 0.0),
-        (2.0, 180.0),
-        (3.0, 210.0),
-        (4.0, 240.0),
-    ]
+    # The lag gauge is scraped after this tick's drain, so it excludes the
+    # messages written during the tick.  Writes start at t=2.
+    lag = experiment.manager.series_samples("kafka", "kafka_consumergroup_lag")
+    assert [sample.timestamp for sample in lag] == [0.0, 1.0, 2.0, 3.0, 4.0]
+    assert [sample.value for sample in lag] == [0.0, 0.0, 0.0, 30.0, 60.0]
 
 
 def test_pipeline_drains_once_the_producer_stops():
@@ -111,8 +112,8 @@ def test_pipeline_drains_once_the_producer_stops():
     assert kafka.backlog_messages == 0
     # The producer emits 180 messages/tick for 60 simulated seconds; every
     # message accepted by Kafka is eventually read by the consumer.
-    assert totals(kafka, "accepted_messages") == 10_800
-    assert totals(kafka, "drained_messages") == 10_800
+    assert kafka.usage.messages == 10_800
+    assert kafka.drained_messages == 10_800
 
 
 def test_overloaded_pipeline_expires_messages_from_kafka():
@@ -130,27 +131,30 @@ def test_overloaded_pipeline_expires_messages_from_kafka():
 
     # The backend accepts everything, but Kafka serves only 60 of the
     # 180 messages arriving each tick.
-    assert totals(backend, "accepted_messages") == 3420
-    assert totals(kafka, "accepted_messages") == 3240
-    assert totals(kafka, "drained_messages") == 1020
+    assert backend.usage.messages == 3420
+    assert kafka.usage.messages == 3240
+    assert kafka.drained_messages == 1020
 
-    # From t=16 on, the queue discards 120 messages per tick.
-    assert totals(kafka, "expired_messages") == 480
-    expired_windows = kafka.observations.metric_windows("expired_messages")
-    assert [(w.start, w.total) for w in expired_windows] == [
+    # From t=16 on, the queue discards 120 messages per tick; the exporter
+    # counter accumulates them.
+    assert kafka.expired_messages == 480
+    evicted = experiment.manager.series_samples(
+        "kafka", "consumer_evicted_messages_total"
+    )
+    assert [(sample.timestamp, sample.value) for sample in evicted] == [
         (16.0, 120.0),
-        (17.0, 120.0),
-        (18.0, 120.0),
-        (19.0, 120.0),
+        (17.0, 240.0),
+        (18.0, 360.0),
+        (19.0, 480.0),
     ]
 
     # The backlog plateaus because intake equals reads plus expiry.
     assert kafka.backlog_messages == 1740
-    backlog_windows = kafka.observations.metric_windows("backlog_messages")
-    assert [w.last for w in backlog_windows[-5:]] == [1740.0] * 5
+    lag = experiment.manager.series_samples("kafka", "kafka_consumergroup_lag")
+    assert [sample.value for sample in lag[-4:]] == [1560.0] * 4
 
-    assert totals(consumer, "accepted_messages") == 1020
-    assert totals(postgres, "accepted_messages") == 960
+    assert consumer.usage.messages == 1020
+    assert postgres.usage.messages == 960
 
     # Kafka's disk and RAM track its growing backlog; the consumer is only
     # half as busy as in pipeline, while Postgres accumulates stored rows.
@@ -168,5 +172,5 @@ def test_overloaded_pipeline_expires_messages_from_kafka():
 
     # No capacity rejections anywhere: Kafka's read rate matches the
     # consumer's capacity and the bottleneck is retention, not admission.
-    for node in (backend, kafka, consumer, postgres):
-        assert not node.observations.metric_samples("dropped_messages")
+    for node in experiment.nodes.values():
+        assert dropped(node) == 0

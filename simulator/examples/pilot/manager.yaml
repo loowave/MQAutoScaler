@@ -1,0 +1,4 @@
+# One profile row per simulated tick; a tick is one second of wall time here.
+manager:
+  tick: 1.0
+  start: 0.0

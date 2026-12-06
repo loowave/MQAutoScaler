@@ -1,13 +1,17 @@
-"""In-memory observations with simulated-time retention and fixed windows.
+"""In-memory observations with simulated-time retention.
 
 Each node owns an :class:`ObservationStore`.  Records are pruned against the
-simulated clock, not wall-clock time.  Metric windows aggregate by simulated
-timestamp, so a one-second window works the same whether ticks are 1 s or 50 ms.
+simulated clock, not wall-clock time.
+
+Only labelled Prometheus-style series are stored: the simulator records the
+same raw metric names the stand's services and exporters produce, so the
+export path has a single representation to materialise and no parallel
+unlabelled history to keep in sync.  Structured logs and end-of-tick resource
+usage are kept alongside them.
 """
 
 from __future__ import annotations
 
-import math
 from dataclasses import dataclass, field
 from typing import Any, Iterable, Mapping
 
@@ -16,10 +20,27 @@ from .timeutil import TIME_EPSILON
 
 
 @dataclass(frozen=True)
-class MetricSample:
+class SeriesSample:
+    """One labelled sample, the simulator's equivalent of a Prometheus point.
+
+    ``labels`` is a sorted tuple of pairs so samples stay hashable and a label
+    set has exactly one canonical form.  ``value`` semantics depend on the
+    metric: cumulative for counters, a level for gauges and a raw observation
+    for latency-style histograms (the exporter materialises buckets).
+    """
+
     timestamp: float
     name: str
     value: float
+    labels: tuple[tuple[str, str], ...] = ()
+
+    def label_dict(self) -> dict[str, str]:
+        return dict(self.labels)
+
+
+def normalize_labels(labels: Mapping[str, Any]) -> tuple[tuple[str, str], ...]:
+    """Return the canonical sorted label tuple for a mapping."""
+    return tuple(sorted((str(key), str(value)) for key, value in labels.items()))
 
 
 @dataclass(frozen=True)
@@ -37,20 +58,6 @@ class UsageSample:
 
 
 @dataclass(frozen=True)
-class MetricWindow:
-    """Aggregate of one metric over a window aligned to ``start``."""
-
-    metric: str
-    start: float
-    end: float
-    count: int
-    total: float
-    mean: float
-    last: float
-    samples: tuple[MetricSample, ...]
-
-
-@dataclass(frozen=True)
 class NodeObservation:
     """Read-only-ish snapshot returned by a node's observation interface."""
 
@@ -63,30 +70,51 @@ class NodeObservation:
 
 
 class ObservationStore:
-    """Bounded history of metrics, structured logs and resource usage."""
+    """Bounded history of labelled series, structured logs and resource usage."""
 
-    def __init__(self, retention: float = 60.0, window: float = 1.0) -> None:
+    def __init__(self, retention: float = 60.0) -> None:
         if retention <= 0:
             raise ValueError("retention must be positive simulated seconds")
-        if window <= 0:
-            raise ValueError("window must be positive simulated seconds")
         self.retention = float(retention)
-        self.window = float(window)
         self._now = 0.0
-        self._metrics: list[MetricSample] = []
         self._logs: list[LogRecord] = []
         self._usage: list[UsageSample] = []
+        self._series: list[SeriesSample] = []
+        # Series pruning is deferred to once per simulated timestamp: latency
+        # observations arrive per message and rebuilding the list for each one
+        # would dominate a run.
+        self._series_pruned_at = float("-inf")
 
     # -- recording -----------------------------------------------------
 
-    def record_metric(self, now: float, name: str, value: float) -> None:
-        self._advance(now)
-        self._metrics.append(MetricSample(now, name, float(value)))
-        self._prune()
+    def record_series(
+        self,
+        now: float,
+        name: str,
+        value: float,
+        labels: Mapping[str, Any] | tuple[tuple[str, str], ...] | None = None,
+    ) -> None:
+        """Append one labelled sample (Prometheus-style series point)."""
+        self.record_series_many(now, name, [value], labels=labels)
 
-    def record_metrics(self, now: float, values: Mapping[str, float]) -> None:
-        for name, value in values.items():
-            self.record_metric(now, name, value)
+    def record_series_many(
+        self,
+        now: float,
+        name: str,
+        values: Iterable[float],
+        labels: Mapping[str, Any] | tuple[tuple[str, str], ...] | None = None,
+    ) -> None:
+        """Append several samples that share a timestamp and label set."""
+        self._advance(now)
+        if labels is None:
+            normalized: tuple[tuple[str, str], ...] = ()
+        elif isinstance(labels, Mapping):
+            normalized = normalize_labels(labels)
+        else:
+            normalized = tuple(labels)
+        for value in values:
+            self._series.append(SeriesSample(now, name, float(value), normalized))
+        self._prune_series()
 
     def log(self, now: float, message: str, *, level: str = "info", **fields: Any) -> None:
         self._advance(now)
@@ -107,6 +135,7 @@ class ObservationStore:
                 raise ValueError("observation clock cannot move backwards")
             self._now = now
         self._prune()
+        self._prune_series()
 
     def _advance(self, now: float) -> None:
         if now < self._now - TIME_EPSILON:
@@ -115,9 +144,17 @@ class ObservationStore:
 
     def _prune(self) -> None:
         cutoff = self._now - self.retention
-        self._metrics = [s for s in self._metrics if s.timestamp >= cutoff - TIME_EPSILON]
         self._logs = [r for r in self._logs if r.timestamp >= cutoff - TIME_EPSILON]
         self._usage = [s for s in self._usage if s.timestamp >= cutoff - TIME_EPSILON]
+
+    def _prune_series(self) -> None:
+        if self._now <= self._series_pruned_at + TIME_EPSILON:
+            return
+        self._series_pruned_at = self._now
+        cutoff = self._now - self.retention
+        self._series = [
+            s for s in self._series if s.timestamp >= cutoff - TIME_EPSILON
+        ]
 
     @property
     def now(self) -> float:
@@ -126,52 +163,28 @@ class ObservationStore:
 
     # -- read interface ------------------------------------------------
 
-    def metric_samples(
-        self, name: str | None = None, *, since: float | None = None
-    ) -> tuple[MetricSample, ...]:
+    def series_samples(
+        self,
+        name: str | None = None,
+        *,
+        since: float | None = None,
+    ) -> tuple[SeriesSample, ...]:
         return tuple(
             sample
-            for sample in self._metrics
+            for sample in self._series
             if (name is None or sample.name == name)
             and (since is None or sample.timestamp >= since - TIME_EPSILON)
         )
 
-    def latest_metrics(self) -> dict[str, float]:
+    def latest_series(self) -> dict[str, float]:
+        """Latest value per ``(name, labels)`` key, flattened for inspection."""
         latest: dict[str, float] = {}
-        for sample in self._metrics:
-            latest[sample.name] = sample.value
+        for sample in self._series:
+            key = sample.name
+            if sample.labels:
+                key += "{" + ",".join(f"{k}={v}" for k, v in sample.labels) + "}"
+            latest[key] = sample.value
         return latest
-
-    def metric_windows(
-        self, name: str, *, size: float | None = None
-    ) -> list[MetricWindow]:
-        """Aggregate a metric into windows aligned to multiples of ``size``."""
-        size = self.window if size is None else float(size)
-        if size <= 0:
-            raise ValueError("window size must be positive")
-        buckets: dict[float, list[MetricSample]] = {}
-        for sample in self._metrics:
-            if sample.name != name:
-                continue
-            start = math.floor(sample.timestamp / size + TIME_EPSILON) * size
-            buckets.setdefault(start, []).append(sample)
-        windows: list[MetricWindow] = []
-        for start in sorted(buckets):
-            samples = buckets[start]
-            total = sum(sample.value for sample in samples)
-            windows.append(
-                MetricWindow(
-                    metric=name,
-                    start=start,
-                    end=start + size,
-                    count=len(samples),
-                    total=total,
-                    mean=total / len(samples),
-                    last=samples[-1].value,
-                    samples=tuple(samples),
-                )
-            )
-        return windows
 
     def logs(
         self, *, since: float | None = None, level: str | None = None
@@ -196,7 +209,7 @@ class ObservationStore:
         return NodeObservation(
             node_id=node_id,
             timestamp=self._now,
-            metrics=self.latest_metrics(),
+            metrics=self.latest_series(),
             logs=self.logs(),
             usage=usage,
             utilization=usage.utilization(settings) if settings is not None else {},

@@ -93,10 +93,10 @@ def test_manager_exposes_executed_tick_times():
     assert manager.tick_times == (1.0, 1.5, 2.0)
 
 
-def test_manager_keeps_metric_history_beyond_node_retention():
+def test_manager_keeps_series_history_beyond_node_retention():
     class MetricNode(StubNode):
         def prepare_tick(self, now):
-            self.observations.record_metric(now, "queue_depth", now)
+            self.observations.record_series(now, "queue_depth", now)
 
     node = MetricNode("a", observation_retention=2.0)
     manager = ExperimentManager(tick=1.0)
@@ -104,18 +104,18 @@ def test_manager_keeps_metric_history_beyond_node_retention():
 
     manager.run(10)
 
-    samples = manager.metric_samples("a", "queue_depth")
+    samples = manager.series_samples("a", "queue_depth")
     assert [sample.timestamp for sample in samples] == [float(t) for t in range(10)]
     assert [sample.value for sample in samples] == [float(t) for t in range(10)]
     # The node's bounded store has pruned most of the same history.
-    assert len(node.observations.metric_samples("queue_depth")) == 3
+    assert len(node.observations.series_samples("queue_depth")) == 3
 
 
 def test_manager_collects_every_sample_from_a_tick_without_duplicates():
     class ChattyNode(StubNode):
         def prepare_tick(self, now):
-            self.observations.record_metric(now, "value", 1)
-            self.observations.record_metric(now, "value", 2)
+            self.observations.record_series(now, "value", 1)
+            self.observations.record_series(now, "value", 2)
 
     node = ChattyNode("a")
     manager = ExperimentManager(tick=1.0)
@@ -124,7 +124,7 @@ def test_manager_collects_every_sample_from_a_tick_without_duplicates():
     manager.tick_once()
     manager.tick_once()
 
-    samples = manager.metric_samples("a", "value")
+    samples = manager.series_samples("a", "value")
     assert [sample.value for sample in samples] == [1.0, 2.0, 1.0, 2.0]
     assert [sample.timestamp for sample in samples] == [0.0, 0.0, 1.0, 1.0]
 

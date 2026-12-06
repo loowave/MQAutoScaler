@@ -50,8 +50,22 @@ def make_queue_world(
     return manager, sender, queue, consumer
 
 
-def totals(node: Node, metric: str) -> float:
-    return sum(sample.value for sample in node.observations.metric_samples(metric))
+def dropped(node: Node) -> float:
+    """Messages the node gave up on, read from its structured logs."""
+    return sum(
+        record.fields["rejected"]
+        for record in node.observations.logs()
+        if record.message == "work_dropped"
+    )
+
+
+def rejected_writes(node: Node) -> float:
+    """Writes the broker refused, read from its Prometheus counter."""
+    return sum(
+        sample.value
+        for sample in node.observations.series_samples("producer_messages_total")
+        if dict(sample.labels).get("result") == "error"
+    )
 
 
 def test_queue_accepts_writes_and_drains_at_read_capacity():
@@ -63,19 +77,19 @@ def test_queue_accepts_writes_and_drains_at_read_capacity():
 
     manager.tick_once()  # t=0: accepts 30 of 40, no backlog to drain yet
     assert queue.backlog_messages == 30
-    assert totals(sender, "dropped_messages") == 10
+    assert dropped(sender) == 10
 
     manager.tick_once()  # t=1: drains 15, backlog 15
     assert queue.backlog_messages == 15
-    assert totals(consumer, "accepted_messages") == 15
+    assert consumer.usage.messages == 15
 
     manager.tick_once()  # t=2: drains the remaining 15
     assert queue.backlog_messages == 0
-    assert totals(consumer, "accepted_messages") == 30
+    assert consumer.usage.messages == 30
 
-    assert totals(queue, "accepted_messages") == 30
-    assert totals(queue, "drained_messages") == 30
-    assert totals(queue, "rejected_messages") == 10
+    assert queue.usage.messages == 30
+    assert queue.drained_messages == 30
+    assert rejected_writes(queue) == 10
 
 
 def test_queue_keeps_backlog_without_downstream_receivers():
@@ -89,7 +103,7 @@ def test_queue_keeps_backlog_without_downstream_receivers():
     manager.run(3)
 
     assert queue.backlog_messages == 12
-    assert not consumer.observations.metric_samples("accepted_messages")
+    assert consumer.usage.messages == 0
 
 
 def test_queue_expires_messages_after_retention_without_readers():
@@ -109,8 +123,8 @@ def test_queue_expires_messages_after_retention_without_readers():
     assert queue.backlog_messages == 0
     assert queue.backlog_bytes == 0
     assert queue.usage.disk_per_instance == 0
-    assert totals(queue, "expired_messages") == 20
-    assert not consumer.observations.metric_samples("accepted_messages")
+    assert queue.expired_messages == 20
+    assert consumer.usage.messages == 0
 
 
 def test_queue_expires_oldest_messages_before_reading():
@@ -125,9 +139,9 @@ def test_queue_expires_oldest_messages_before_reading():
 
     manager.tick_once()  # t=2: the remaining 15 expire before any read
     assert queue.backlog_messages == 0
-    assert totals(queue, "drained_messages") == 5
-    assert totals(queue, "expired_messages") == 15
-    assert totals(consumer, "accepted_messages") == 5
+    assert queue.drained_messages == 5
+    assert queue.expired_messages == 15
+    assert consumer.usage.messages == 5
 
 
 def test_queue_rejects_non_positive_retention():
@@ -181,7 +195,7 @@ def test_queue_without_capacities_accepts_and_drains_everything():
     assert queue.backlog_messages == 25
     manager.tick_once()  # t=1: unlimited drain
     assert queue.backlog_messages == 0
-    assert totals(consumer, "accepted_messages") == 25
+    assert consumer.usage.messages == 25
 
 
 def test_queue_backlog_drives_ram_disk_cpu_and_network_usage():
@@ -286,5 +300,5 @@ def test_capped_node_scales_capacity_by_instance_count():
 
     manager.tick_once()
 
-    assert totals(node, "accepted_messages") == 100
-    assert totals(sender, "dropped_messages") == 20
+    assert node.usage.messages == 100
+    assert dropped(sender) == 20

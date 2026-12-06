@@ -17,7 +17,7 @@ from mqsim import (
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-EXAMPLE_DIR = REPO_ROOT / "examples" / "config"
+EXAMPLE_DIR = REPO_ROOT / "examples" / "example"
 
 
 def write(tmp_path: Path, name: str, text: str) -> Path:
@@ -110,6 +110,25 @@ def test_builds_the_example_experiment_with_edges_only_routing():
     assert producer.targets[0].interaction == "ingress_request"
 
 
+def test_node_labels_are_parsed_and_installed(tmp_path):
+    path = write(
+        tmp_path,
+        "labels.yaml",
+        """
+nodes:
+  ingest:
+    labels:
+      service: ingest-http
+      namespace: ads
+""",
+    )
+    experiment = load_experiment(path)
+
+    expected = {"namespace": "ads", "service": "ingest-http"}
+    assert experiment.config.nodes["ingest"].labels == expected
+    assert experiment.node("ingest").labels == expected
+
+
 def test_configured_experiment_runs_traffic_through_the_graph(tmp_path):
     path = write(
         tmp_path,
@@ -158,28 +177,16 @@ producers:
 
     assert gateway.task("backend").head.message_count == 10
     assert gateway.task("backend").head.due == 1.0
-    assert producer.recent_metrics()["generated_messages"] == 10
+    assert producer.generated == 10
 
     experiment.run(1)  # t=2: gateway forwards backend work to worker
     assert gateway.task("backend").head is None
     assert worker.task("reply").head.message_count == 10
-    assert (
-        sum(
-            sample.value
-            for sample in worker.observations.metric_samples("accepted_messages")
-        )
-        == 10
-    )
+    assert worker.usage.messages == 10
 
     experiment.run(1)  # t=3: worker replies to gateway
     assert worker.task("reply").head is None
-    assert (
-        sum(
-            sample.value
-            for sample in gateway.observations.metric_samples("accepted_messages")
-        )
-        == 20  # ten ingress at t=1 plus ten replies at t=3
-    )
+    assert gateway.usage.messages == 20  # ten ingress at t=1 plus ten replies at t=3
 
 
 def test_custom_node_type_is_resolved_from_the_registry(tmp_path):
@@ -211,8 +218,12 @@ producers:
 
     assert isinstance(experiment.node("sink"), RejectAll)
     experiment.run(2)  # t=0 emits nothing, t=1 emits five rejected messages
-    assert experiment.node("sink").recent_metrics()["accepted_messages"] == 0
-    assert experiment.producer("load").recent_metrics()["dropped_messages"] == 5
+    assert experiment.node("sink").usage.messages == 0
+    producer = experiment.producer("load")
+    dropped = [
+        log for log in producer.recent_logs() if log.message == "work_dropped"
+    ]
+    assert sum(log.fields["rejected"] for log in dropped) == 5
 
 
 def test_nodes_can_be_given_as_a_list(tmp_path):
@@ -306,6 +317,24 @@ nodes:
       node_id: override
 """,
             "reserved key",
+        ),
+        (
+            """
+nodes:
+  a:
+    observation:
+      window: 1.0
+""",
+            "unknown key",
+        ),
+        (
+            """
+nodes:
+  a:
+    labels:
+      bad-label: x
+""",
+            "invalid label name",
         ),
     ],
 )

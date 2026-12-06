@@ -58,6 +58,7 @@ class Proxy:
                     receiver=attempt.receiver,
                     interaction=attempt.interaction,
                     batch=attempt.batch,
+                    arrived_at=attempt.arrived_at,
                 )
                 accepted = receiver.receive(delivery, now)
                 results.append(AdmissionResult(attempt=attempt, accepted=accepted))

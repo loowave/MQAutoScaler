@@ -8,6 +8,10 @@ step-by-step recipe for building and plotting a pipeline. Everything below is
 the reference. Paths are relative to the `simulator/` directory, which contains
 the `mqsim` package, tests and examples.
 
+For the stand-comparison pilot (fixed workload profile, Prometheus metric names,
+`mq:*` recording rules, dataset comparison and fitting), see
+[PILOT.md](PILOT.md).
+
 ## Clock and experiment manager
 
 ```python
@@ -20,17 +24,17 @@ manager.run_until(10.0)  # tick while now < 10.0
 manager.now              # current simulated time
 manager.tick_times       # timestamps of every executed tick
 manager.observe()        # {node_id: NodeObservation}
-manager.metrics          # {node_id: {metric: [MetricSample, ...]}}
-manager.metric_samples("kafka", "backlog_messages")
+manager.series                # {node_id: [SeriesSample, ...]}
+manager.series_samples("kafka", "kafka_consumergroup_lag")
 manager.usage            # {node_id: [UsageSample, ...]}
 manager.usage_samples("kafka")
 ```
 
-After each tick the manager also appends every metric sample recorded during
-that tick to `manager.metrics`, and records an end-of-tick resource usage
+After each tick the manager moves every labelled series sample recorded during
+that tick into `manager.series`, and records an end-of-tick resource usage
 snapshot (after delivery) in `manager.usage`. Unlike the per-node observation
 stores, these experiment-wide histories are currently **not pruned**, so they
-can be used for after-the-fact plotting.
+can be used for after-the-fact Prometheus materialisation.
 
 Each tick calls `node.start_tick(now, proxy)` on every registered node in
 registration order. Returning from it is the readiness acknowledgment. Only
@@ -80,7 +84,8 @@ nodes:
     type: dummy                           # built-in capped node
     receives: [ingress_request]           # optional; edges/producers infer inputs
     resources: {instances: 1, cpu_per_instance: 1.0, ram_per_instance: 1.0}
-    observation: {retention: 60.0, window: 1.0}
+    observation: {retention: 60.0}
+    labels: {service: gateway-front, namespace: ads}  # scrape-label overrides
     params: {capacity_per_instance_per_tick: 40}  # 40 * resources.instances
   worker:
     type: dummy
@@ -130,8 +135,9 @@ Key rules:
     capacity into `read_interaction` work sent along the node's outgoing edges
     for that interaction. Writes beyond the write capacity are rejected and
     follow the normal retry policy. If `retention` (simulated seconds) is set,
-    messages that have waited that long are discarded before each tick's read,
-    and the discarded count is recorded as `expired_messages`. Messages handed
+    messages that have waited that long are discarded before each tick's read;
+    the discarded count is recorded as `consumer_evicted_messages_total` and
+    exposed as `node.expired_messages`. Messages handed
     to a consumer leave the backlog even if the consumer rejects them;
     rejection is handled by the sender-side retry machinery.
     `cpu_per_message` charges both writes and reads; `ram_bytes_per_message`
@@ -152,9 +158,10 @@ Key rules:
   experiment = load_experiment(path, node_types={"my_node": MyNode})
   ```
 
-  Factories receive `node_id`, `interactions`, `settings`,
-  `observation_retention`, `observation_window` plus `params` as keyword args
-  and must return a `Node` with the configured id.
+  Factories receive `node_id`, `interactions`, `settings` and
+  `observation_retention` plus `params` as keyword args and must return a `Node`
+  with the configured id. `nodes.<id>.labels` overrides the scrape labels that
+  `mqsim.prometheus.default_targets` derives from the node id.
 - **Producers** are nodes with no incoming interactions. They accumulate
   `rate * elapsed simulated time` messages, split each tick's volume into
   attempts of at most `batch_size`, and broadcast that volume to every target.
@@ -196,12 +203,43 @@ pins those numbers too.
 `examples/metric_plots.py` contains the shared plotting helper. Both
 `examples/run_pipeline.py` and `examples/run_pipeline2.py` write one PNG per
 node (`examples/plots/pipeline/` and `examples/plots/pipeline2/` respectively),
-with a subplot per metric read from `manager.metrics` plus utilization panels
-for CPU, RAM, disk and network sourced from `manager.usage`. Counter metrics are
-summed per tick; level metrics listed in `GAUGE_METRICS` (currently
-`backlog_messages`) use the last sample of the tick. Every executed tick
-(`manager.tick_times`) appears on the x-axis, with zero filled in for ticks
-where a metric recorded no sample.
+with a subplot per labelled series read from `manager.series` plus utilization
+panels for CPU, RAM, disk and network sourced from `manager.usage`. Raw
+histogram observations are shown as their last value per tick; every executed
+tick (`manager.tick_times`) appears on the x-axis, with zero filled in for
+ticks where a series recorded no sample.
+
+## Runs, exports and the command line
+
+`Run` wraps a built experiment with planning, export and reproducibility
+bookkeeping:
+
+```python
+from mqsim import Run
+
+run = Run.from_yaml(*sorted(Path("examples/pilot").glob("*.yaml")), run_id="pilot")
+run.advance(run.planned_ticks(drain_seconds=30.0))   # or run.run_to_end()
+result = run.export("runs/pilot.csv", view="mq")    # "mq" or "raw"
+result.dataset, result.manifest_path, result.points, result.series
+```
+
+`planned_ticks` covers the last producer stop (or a 60 s horizon for an
+unbounded rate producer) plus a drain window. `export` writes the long-format
+dataset (`run_id, backend, t_offset_s, metric, value, <labels...>`) and, by
+default, `<stem>.manifest.json` next to it with the resolved configuration
+digest, profile hashes, git commit, tick count, seeds and point/series counts.
+
+The same paths are available from the CLI, which defaults to
+`examples/pilot/*.yaml`:
+
+```bash
+python -m mqsim run --ticks 120 --out runs/pilot.csv
+python -m mqsim compare runs/stand.csv runs/pilot.csv --plot runs/plots
+python -m mqsim fit --stand runs/stand.csv --out runs/fit.json
+```
+
+`tools/compare_runs.py` and `tools/fit_run.py` remain as deprecated wrappers
+around `compare` and `fit`.
 
 ## Interactions, caused work and tasks
 
@@ -295,20 +333,21 @@ resource has nonzero capacity and saw traffic.
 Each node owns an `ObservationStore`:
 
 ```python
-node.observations.record_metric(now, "backlog", 12)
+node.observations.record_series(now, "kafka_consumergroup_lag", 12,
+                                labels={"consumergroup": "enricher"})
 node.observations.log(now, "saturated", level="warning", queue="inbox")
 node.observations.record_usage(now, node.usage)
 
-node.observations.metric_samples("backlog", since=now - 10)
-node.observations.latest_metrics()
-node.observations.metric_windows("backlog")        # 1 s windows by default
+node.observations.series_samples("kafka_consumergroup_lag", since=now - 10)
+node.observations.latest_series()
 node.observations.usage_samples()
 node.observations.logs(level="warning")
 
 node.observe()  # NodeObservation: metrics, logs, usage, utilization
 ```
 
-History is retained for a configurable number of simulated seconds
-(`observation_retention`); the manager prunes it against the simulated clock on
-every tick. `metric_windows(name, size=1.0)` groups samples by simulated
-timestamp, independent of tick duration.
+Only labelled series are stored: the simulator records the same raw Prometheus
+names the stand's services and exporters produce, so no parallel unlabelled
+metric history exists. History is retained for a configurable number of
+simulated seconds (`observation_retention`); the manager prunes it against the
+simulated clock on every tick.

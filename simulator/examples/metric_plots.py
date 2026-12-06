@@ -1,4 +1,4 @@
-"""Shared matplotlib helpers for experiment metric and resource plots."""
+"""Shared matplotlib helpers for experiment series and resource plots."""
 
 from __future__ import annotations
 
@@ -14,44 +14,30 @@ from matplotlib.ticker import PercentFormatter  # noqa: E402
 
 from mqsim import ExperimentManager
 
-# Metrics that describe a level at one instant.  Everything else is treated as
-# a counter, so repeated samples at the same timestamp are summed per tick.
-GAUGE_METRICS = {"backlog_messages"}
-
 RESOURCES = ("cpu", "ram", "disk", "network")
 
 
-def per_tick_values(
-    name: str, samples, timeline=()
-) -> tuple[list[float], list[float]]:
-    """Collapse same-timestamp samples into one value per tick.
-
-    Every timestamp in ``timeline`` is present in the result, even when the
-    metric recorded nothing there; missing ticks are filled with zero.
-    """
-    values: dict[float, list[float]] = {}
-    for sample in samples:
-        values.setdefault(sample.timestamp, []).append(sample.value)
-    times = sorted(set(timeline) | set(values))
-    if name in GAUGE_METRICS:
-        return times, [
-            values[timestamp][-1] if timestamp in values else 0.0
-            for timestamp in times
-        ]
-    return times, [
-        sum(values[timestamp]) if timestamp in values else 0.0
-        for timestamp in times
-    ]
+def _label_text(labels: tuple[tuple[str, str], ...]) -> str:
+    return ",".join(f"{key}={value}" for key, value in labels)
 
 
 def node_panels(manager: ExperimentManager, node_id: str) -> list[tuple]:
     """Return ``(title, times, values)`` panels for one node."""
     panels: list[tuple[str, list[float], list[float]]] = []
     timeline = manager.tick_times
-    metrics = manager.metrics.get(node_id, {})
-    for name in sorted(metrics):
-        times, values = per_tick_values(name, metrics[name], timeline)
-        panels.append((name, times, values))
+
+    grouped: dict[
+        tuple[str, tuple[tuple[str, str], ...]], dict[float, float]
+    ] = {}
+    for sample in manager.series.get(node_id, []):
+        grouped.setdefault((sample.name, sample.labels), {})[sample.timestamp] = (
+            sample.value
+        )
+    for (name, labels), points in sorted(grouped.items()):
+        times = sorted(set(timeline) | set(points))
+        values = [points.get(timestamp, 0.0) for timestamp in times]
+        title = name + (f"{{{_label_text(labels)}}}" if labels else "")
+        panels.append((title, times, values))
 
     samples = manager.usage_samples(node_id)
     if samples:
@@ -73,10 +59,11 @@ def node_panels(manager: ExperimentManager, node_id: str) -> list[tuple]:
 
 
 def write_plots(manager: ExperimentManager, output_dir: Path) -> list[Path]:
-    """Write one PNG per node, with one subplot per metric or resource."""
+    """Write one PNG per node, with one subplot per series or resource."""
     output_dir.mkdir(parents=True, exist_ok=True)
     written: list[Path] = []
-    for node_id in sorted(manager.metrics):
+    node_ids = sorted(set(manager.series) | set(manager.usage))
+    for node_id in node_ids:
         panels = node_panels(manager, node_id)
         if not panels:
             continue
@@ -87,7 +74,7 @@ def write_plots(manager: ExperimentManager, output_dir: Path) -> list[Path]:
         )
         for axis, (title, times, values) in zip(axes.flat, panels):
             axis.step(times, values, where="post", marker="o", markersize=3)
-            axis.set_title(title)
+            axis.set_title(title, fontsize=8)
             axis.set_xlabel("simulated time (s)")
             axis.grid(True, alpha=0.3)
             if title.startswith("utilization_"):
@@ -95,7 +82,7 @@ def write_plots(manager: ExperimentManager, output_dir: Path) -> list[Path]:
                 axis.set_ylim(bottom=0)
         for axis in list(axes.flat)[len(panels):]:
             axis.set_visible(False)
-        figure.suptitle(f"{node_id} metrics and resources")
+        figure.suptitle(f"{node_id} series and resources")
         figure.tight_layout()
 
         path = output_dir / f"{node_id}.png"

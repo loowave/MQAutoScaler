@@ -1,8 +1,8 @@
 """Registry of node types usable from YAML configuration.
 
 A node type is a factory callable accepting the standard node keyword arguments
-(``node_id``, ``interactions``, ``settings``, ``observation_retention``,
-``observation_window``) plus any ``params`` from the node's YAML section.
+(``node_id``, ``interactions``, ``settings``, ``observation_retention``) plus any
+``params`` from the node's YAML section.
 """
 
 from __future__ import annotations

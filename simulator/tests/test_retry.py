@@ -68,8 +68,9 @@ def test_retry_stops_at_the_attempt_limit():
 
     manager.tick_once()
     assert len(sender.task("request")) == 0
-    assert sender.recent_metrics()["retried_messages"] == 5
-    assert sender.recent_metrics()["dropped_messages"] == 5
+    retry_logs = [log for log in sender.recent_logs() if log.message == "retry_scheduled"]
+    assert len(retry_logs) == 1
+    assert retry_logs[0].fields["rejected"] == 5
 
     dropped = [log for log in sender.recent_logs() if log.message == "work_dropped"]
     assert len(dropped) == 1
@@ -85,7 +86,9 @@ def test_retry_respects_expiry():
     manager.tick_once()
 
     assert len(sender.task("request")) == 0
-    assert sender.recent_metrics()["dropped_messages"] == 3
+    dropped = [log for log in sender.recent_logs() if log.message == "work_dropped"]
+    assert len(dropped) == 1
+    assert dropped[0].fields["rejected"] == 3
 
 
 def test_retry_is_scheduled_at_the_fixed_delay():

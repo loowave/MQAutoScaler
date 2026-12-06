@@ -36,7 +36,9 @@ Schema (all sections optional unless stated)::
           ram_per_instance: 1
         observation:
           retention: 60.0
-          window: 1.0
+        labels:                            # optional scrape-label overrides
+          service: gateway-front
+          namespace: platform
         params:
           capacity_per_tick: 40
 
@@ -59,12 +61,31 @@ Schema (all sections optional unless stated)::
           - node: gateway
             interaction: ingress_request
 
+      - id: replay
+        profile:                            # rows are ticks, no header
+          path: profiles/wave.csv           # relative to this YAML file
+          columns:
+            - name: publish
+              node: ingest
+              interaction: events
+        batch_size: 5
+        bytes_per_message: 256
+
+A profile producer is open-loop: its rate comes from the file, one row per
+simulator tick whose length is ``manager.tick``.  It cannot also set ``rate``,
+``targets``, ``stop`` or ``retry``.
+
+``nodes.<id>.labels`` overrides the scrape labels derived from the node id
+(``namespace``/``service``/``workload``).  Use it to match the stand's
+Prometheus labels without renaming simulator nodes.
+
 Caused-interaction receivers are **not** configured on interactions: they are
 resolved from outgoing edges of the same interaction type on each node.
 """
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from numbers import Real
 from pathlib import Path
@@ -73,6 +94,7 @@ from typing import Any, Mapping
 import yaml
 
 from . import nodes as _builtin_nodes  # noqa: F401  (registers built-in node types)
+from . import services as _builtin_services  # noqa: F401  (registers service nodes)
 from .manager import ExperimentManager
 from .model import (
     CausedInteraction,
@@ -82,7 +104,8 @@ from .model import (
 )
 from .node import Node
 from .observations import NodeObservation
-from .producer import ProducerTarget, TrafficProducer
+from .producer import ProfileProducer, ProducerTarget, TrafficProducer
+from .profile import ProfileColumn, ProfileError, load_profile
 from .registry import NodeFactory, registered_node_types
 from .resources import ResourceSettings
 
@@ -97,11 +120,16 @@ _RESERVED_PARAMS = {
     "interactions",
     "settings",
     "observation_retention",
-    "observation_window",
 }
 # Referenced explicitly so the built-in node classes stay imported (registration
 # happens as a module side effect) and linters see the dependency.
-_BUILTIN_NODE_TYPES = (_builtin_nodes.CappedNode, _builtin_nodes.QueueNode)
+_BUILTIN_NODE_TYPES = (
+    _builtin_nodes.CappedNode,
+    _builtin_nodes.QueueNode,
+    _builtin_services.HttpServiceNode,
+    _builtin_services.ConsumerNode,
+    _builtin_services.DatabaseNode,
+)
 
 
 @dataclass(frozen=True)
@@ -116,9 +144,10 @@ class NodeConfig:
     type: str = "dummy"
     resources: ResourceSettings = field(default_factory=ResourceSettings)
     observation_retention: float = 60.0
-    observation_window: float = 1.0
     params: Mapping[str, Any] = field(default_factory=dict)
     receives: tuple[str, ...] = ()
+    labels: Mapping[str, str] = field(default_factory=dict)
+    latency_from: str | None = None
 
 
 @dataclass(frozen=True)
@@ -130,17 +159,25 @@ class EdgeConfig:
 
 
 @dataclass(frozen=True)
+class ProfileConfig:
+    """A workload profile file and the mapping from its columns to inputs."""
+
+    path: str
+    columns: tuple[ProfileColumn, ...]
+
+
+@dataclass(frozen=True)
 class ProducerConfig:
     id: str
     targets: tuple[ProducerTarget, ...]
-    rate: float
+    rate: float = 0.0
     batch_size: int = 1
     bytes_per_message: int = 64
     start: float | None = None
     stop: float | None = None
     retry: RetryPolicy | None = None
     observation_retention: float = 60.0
-    observation_window: float = 1.0
+    profile: ProfileConfig | None = None
 
 
 @dataclass(frozen=True)
@@ -191,7 +228,7 @@ def load_config(*paths: str | Path) -> ExperimentConfig:
     interactions_raw: dict[str, Any] = {}
     nodes_raw: dict[str, NodeConfig] = {}
     edges_raw: list[Any] = []
-    producers_raw: list[Any] = []
+    producers_raw: list[tuple[Path, Any]] = []
 
     for path in paths:
         source = Path(path)
@@ -224,7 +261,10 @@ def load_config(*paths: str | Path) -> ExperimentConfig:
         if "edges" in data:
             edges_raw.extend(_list(data["edges"], f"{source}: edges"))
         if "producers" in data:
-            producers_raw.extend(_list(data["producers"], f"{source}: producers"))
+            producers_raw.extend(
+                (source, item)
+                for item in _list(data["producers"], f"{source}: producers")
+            )
 
     config = ExperimentConfig(
         manager=_parse_manager(manager_raw),
@@ -280,7 +320,6 @@ def build_experiment(
                 interactions=interactions,
                 settings=node_config.resources,
                 observation_retention=node_config.observation_retention,
-                observation_window=node_config.observation_window,
                 **node_config.params,
             )
         except TypeError as exc:
@@ -295,6 +334,9 @@ def build_experiment(
             raise ConfigError(
                 f"nodes.{node_id}: factory returned node with id {node.id!r}"
             )
+        # Scrape-label overrides are installed after construction so custom
+        # node factories keep their simpler signature.
+        node.labels = dict(node_config.labels)
         nodes[node_id] = node
 
     # Edge-derived routing: outgoing edges of an interaction type determine the
@@ -308,6 +350,11 @@ def build_experiment(
             interaction: tuple(dict.fromkeys(receivers))
             for interaction, receivers in grouped.items()
         }
+
+    # Latency dependencies are resolved after every node exists.
+    for node_id, node_config in config.nodes.items():
+        if node_config.latency_from is not None:
+            nodes[node_id].upstream = nodes[node_config.latency_from]
 
     manager = ExperimentManager(
         tick=config.manager.tick, start=config.manager.start
@@ -327,22 +374,39 @@ def build_experiment(
                 f"producers.{producer_config.id}: stop is before the simulation start"
             )
         try:
-            producer = TrafficProducer(
-                node_id=producer_config.id,
-                targets=producer_config.targets,
-                rate=producer_config.rate,
-                batch_size=producer_config.batch_size,
-                bytes_per_message=producer_config.bytes_per_message,
-                start=start,
-                stop=producer_config.stop,
-                retry=producer_config.retry,
-                observation_retention=producer_config.observation_retention,
-                observation_window=producer_config.observation_window,
-            )
-        except ValueError as exc:
+            if producer_config.profile is not None:
+                workload = load_profile(
+                    producer_config.profile.path, producer_config.profile.columns
+                )
+                producer = ProfileProducer(
+                    node_id=producer_config.id,
+                    workload=workload,
+                    tick=config.manager.tick,
+                    batch_size=producer_config.batch_size,
+                    bytes_per_message=producer_config.bytes_per_message,
+                    start=start,
+                    observation_retention=producer_config.observation_retention,
+                )
+            else:
+                producer = TrafficProducer(
+                    node_id=producer_config.id,
+                    targets=producer_config.targets,
+                    rate=producer_config.rate,
+                    batch_size=producer_config.batch_size,
+                    bytes_per_message=producer_config.bytes_per_message,
+                    start=start,
+                    stop=producer_config.stop,
+                    retry=producer_config.retry,
+                    observation_retention=producer_config.observation_retention,
+                )
+        except (ValueError, ProfileError) as exc:
             raise ConfigError(
                 f"producers.{producer_config.id}: cannot build producer: {exc}"
             ) from exc
+        # The generator reports client-side latency using the receiver's model.
+        producer.receiver_nodes = {
+            target.node: nodes[target.node] for target in producer_config.targets
+        }
         manager.add_node(producer)
         producers[producer.id] = producer
 
@@ -369,6 +433,14 @@ def _validate(config: ExperimentConfig) -> None:
                 raise ConfigError(
                     f"nodes.{node_id}: unknown interaction {interaction!r}"
                 )
+        if (
+            node_config.latency_from is not None
+            and node_config.latency_from not in config.nodes
+        ):
+            raise ConfigError(
+                f"nodes.{node_id}: latency_from names unknown node "
+                f"{node_config.latency_from!r}"
+            )
 
     seen_producers: set[str] = set()
     for producer in config.producers:
@@ -428,9 +500,21 @@ def _parse_nodes_section(raw: Any, where: str) -> dict[str, NodeConfig]:
 
 def _parse_node(raw: Any, where: str) -> NodeConfig:
     entry = _mapping(raw if raw is not None else {}, where)
-    _only_keys(entry, {"type", "resources", "observation", "params", "receives"}, where)
+    _only_keys(
+        entry,
+        {
+            "type",
+            "resources",
+            "observation",
+            "params",
+            "receives",
+            "labels",
+            "latency_from",
+        },
+        where,
+    )
     node_type = _string(entry.get("type", "dummy"), f"{where}.type")
-    retention, window = _parse_observation(entry.get("observation"), f"{where}.observation")
+    retention = _parse_observation(entry.get("observation"), f"{where}.observation")
     params = dict(_mapping(entry.get("params", {}), f"{where}.params"))
     reserved = sorted(_RESERVED_PARAMS & set(params))
     if reserved:
@@ -443,14 +527,18 @@ def _parse_node(raw: Any, where: str) -> NodeConfig:
             for item in _list(entry.get("receives", []), f"{where}.receives")
         )
     )
+    latency_from = entry.get("latency_from")
+    if latency_from is not None:
+        latency_from = _string(latency_from, f"{where}.latency_from")
     return NodeConfig(
         id=where.removeprefix("nodes."),
         type=node_type,
         resources=_parse_resources(entry.get("resources"), f"{where}.resources"),
         observation_retention=retention,
-        observation_window=window,
         params=params,
         receives=receives,
+        labels=_parse_labels(entry.get("labels"), f"{where}.labels"),
+        latency_from=latency_from,
     )
 
 
@@ -473,16 +561,13 @@ def _parse_resources(raw: Any, where: str) -> ResourceSettings:
     return ResourceSettings(**values)
 
 
-def _parse_observation(raw: Any, where: str) -> tuple[float, float]:
+def _parse_observation(raw: Any, where: str) -> float:
     entry = _mapping(raw if raw is not None else {}, where)
-    _only_keys(entry, {"retention", "window"}, where)
+    _only_keys(entry, {"retention"}, where)
     retention = _number(entry.get("retention", 60.0), f"{where}.retention")
-    window = _number(entry.get("window", 1.0), f"{where}.window")
     if retention <= 0:
         raise ConfigError(f"{where}.retention must be positive")
-    if window <= 0:
-        raise ConfigError(f"{where}.window must be positive")
-    return retention, window
+    return retention
 
 
 def _parse_interactions(raw: Mapping[str, Any]) -> dict[str, Interaction]:
@@ -603,9 +688,9 @@ def _parse_edges(raw: list[Any]) -> tuple[EdgeConfig, ...]:
     return tuple(edges)
 
 
-def _parse_producers(raw: list[Any]) -> tuple[ProducerConfig, ...]:
+def _parse_producers(raw: list[tuple[Path, Any]]) -> tuple[ProducerConfig, ...]:
     producers: list[ProducerConfig] = []
-    for index, item in enumerate(raw):
+    for index, (source, item) in enumerate(raw):
         where = f"producers[{index}]"
         entry = _mapping(item, where)
         _only_keys(
@@ -616,6 +701,7 @@ def _parse_producers(raw: list[Any]) -> tuple[ProducerConfig, ...]:
                 "target",
                 "interaction",
                 "rate",
+                "profile",
                 "batch_size",
                 "bytes_per_message",
                 "start",
@@ -625,33 +711,56 @@ def _parse_producers(raw: list[Any]) -> tuple[ProducerConfig, ...]:
             },
             where,
         )
-        if "rate" not in entry:
-            raise ConfigError(f"{where}: rate is required")
 
-        if "targets" in entry:
-            if "target" in entry or "interaction" in entry:
+        producer_profile: ProfileConfig | None = None
+        if "profile" in entry:
+            forbidden = sorted(
+                key
+                for key in ("rate", "targets", "target", "interaction", "stop", "retry")
+                if key in entry
+            )
+            if forbidden:
                 raise ConfigError(
-                    f"{where}: use either targets or target+interaction, not both"
+                    f"{where}: a profile producer takes its workload from the "
+                    f"file; remove {', '.join(forbidden)}"
                 )
+            producer_profile = _parse_producer_profile(
+                entry["profile"], f"{where}.profile", source
+            )
             targets = tuple(
-                _parse_producer_target(target, f"{where}.targets[{target_index}]")
-                for target_index, target in enumerate(
-                    _list(entry["targets"], f"{where}.targets")
-                )
+                ProducerTarget(column.node, column.interaction)
+                for column in producer_profile.columns
             )
+            rate = 0.0
         else:
-            if "target" not in entry or "interaction" not in entry:
-                raise ConfigError(
-                    f"{where}: provide targets, or target and interaction"
+            if "rate" not in entry:
+                raise ConfigError(f"{where}: rate is required")
+
+            if "targets" in entry:
+                if "target" in entry or "interaction" in entry:
+                    raise ConfigError(
+                        f"{where}: use either targets or target+interaction, not both"
+                    )
+                targets = tuple(
+                    _parse_producer_target(target, f"{where}.targets[{target_index}]")
+                    for target_index, target in enumerate(
+                        _list(entry["targets"], f"{where}.targets")
+                    )
                 )
-            targets = (
-                ProducerTarget(
-                    node=_string(entry["target"], f"{where}.target"),
-                    interaction=_string(
-                        entry["interaction"], f"{where}.interaction"
+            else:
+                if "target" not in entry or "interaction" not in entry:
+                    raise ConfigError(
+                        f"{where}: provide targets, or target and interaction"
+                    )
+                targets = (
+                    ProducerTarget(
+                        node=_string(entry["target"], f"{where}.target"),
+                        interaction=_string(
+                            entry["interaction"], f"{where}.interaction"
+                        ),
                     ),
-                ),
-            )
+                )
+            rate = _number(entry["rate"], f"{where}.rate", minimum=0)
 
         start = (
             None
@@ -665,14 +774,14 @@ def _parse_producers(raw: list[Any]) -> tuple[ProducerConfig, ...]:
         )
         if start is not None and stop is not None and stop < start:
             raise ConfigError(f"{where}: stop cannot be before start")
-        retention, window = _parse_observation(
+        retention = _parse_observation(
             entry.get("observation"), f"{where}.observation"
         )
         producers.append(
             ProducerConfig(
                 id=_string(entry.get("id"), f"{where}.id"),
                 targets=targets,
-                rate=_number(entry["rate"], f"{where}.rate", minimum=0),
+                rate=rate,
                 batch_size=_integer(
                     entry.get("batch_size", 1), f"{where}.batch_size", minimum=1
                 ),
@@ -685,10 +794,42 @@ def _parse_producers(raw: list[Any]) -> tuple[ProducerConfig, ...]:
                 stop=stop,
                 retry=_parse_retry(entry.get("retry"), f"{where}.retry"),
                 observation_retention=retention,
-                observation_window=window,
+                profile=producer_profile,
             )
         )
     return tuple(producers)
+
+
+def _parse_producer_profile(raw: Any, where: str, source: Path) -> ProfileConfig:
+    entry = _mapping(raw, where)
+    _only_keys(entry, {"path", "columns"}, where)
+    path = Path(_string(entry.get("path"), f"{where}.path"))
+    if not path.is_absolute():
+        path = (source.parent / path).resolve()
+    columns_raw = _list(entry.get("columns"), f"{where}.columns")
+    if not columns_raw:
+        raise ConfigError(f"{where}.columns must declare at least one column")
+    columns = tuple(
+        _parse_profile_column(column, f"{where}.columns[{column_index}]")
+        for column_index, column in enumerate(columns_raw)
+    )
+    names = [column.name for column in columns]
+    if len(set(names)) != len(names):
+        raise ConfigError(f"{where}.columns: duplicate column name(s): {names}")
+    inputs = [(column.node, column.interaction) for column in columns]
+    if len(set(inputs)) != len(inputs):
+        raise ConfigError(f"{where}.columns: columns must target distinct inputs")
+    return ProfileConfig(path=str(path), columns=columns)
+
+
+def _parse_profile_column(raw: Any, where: str) -> ProfileColumn:
+    entry = _mapping(raw, where)
+    _only_keys(entry, {"name", "node", "interaction"}, where)
+    return ProfileColumn(
+        name=_string(entry.get("name"), f"{where}.name"),
+        node=_string(entry.get("node"), f"{where}.node"),
+        interaction=_string(entry.get("interaction"), f"{where}.interaction"),
+    )
 
 
 def _parse_producer_target(raw: Any, where: str) -> ProducerTarget:
@@ -703,6 +844,20 @@ def _parse_producer_target(raw: Any, where: str) -> ProducerTarget:
 # ---------------------------------------------------------------------------
 # Scalar helpers
 # ---------------------------------------------------------------------------
+
+_LABEL_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+
+
+def _parse_labels(raw: Any, where: str) -> dict[str, str]:
+    """Parse scrape-label overrides: a mapping of label names to strings."""
+    entry = _mapping(raw if raw is not None else {}, where)
+    labels: dict[str, str] = {}
+    for key, value in entry.items():
+        name = _string(key, f"{where}: label name")
+        if not _LABEL_NAME.match(name):
+            raise ConfigError(f"{where}: invalid label name {name!r}")
+        labels[name] = _string(value, f"{where}.{name}")
+    return labels
 
 
 def _mapping(value: Any, where: str) -> Mapping[str, Any]:

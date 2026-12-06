@@ -1,7 +1,7 @@
 """Run the client -> backend -> Kafka -> consumer -> Postgres pipeline.
 
 Besides printing per-node totals, this writes one matplotlib figure per node
-with every metric the node records over simulated time.
+with its labelled series and resource utilization over simulated time.
 """
 
 from __future__ import annotations
@@ -9,19 +9,20 @@ from __future__ import annotations
 from pathlib import Path
 
 from metric_plots import write_plots
-from mqsim import load_experiment
+from mqsim import QueueNode, TrafficProducer, load_experiment
 
-COUNTERS = (
-    "generated_messages",
-    "accepted_messages",
-    "rejected_messages",
-    "dropped_messages",
-    "retried_messages",
-    "drained_messages",
-    "expired_messages",
-    "caused_messages",
-    "sent_messages",
-)
+
+def summarize(node) -> str:
+    parts: list[str] = []
+    if isinstance(node, TrafficProducer):
+        parts.append(f"generated={node.generated}")
+    if isinstance(node, QueueNode):
+        parts.append(f"backlog={node.backlog_messages}")
+        parts.append(f"drained={node.drained_messages}")
+        if node.expired_messages:
+            parts.append(f"expired={node.expired_messages}")
+    parts.append(f"accepted={node.usage.messages}")
+    return ", ".join(parts)
 
 
 def main() -> None:
@@ -31,24 +32,12 @@ def main() -> None:
 
     print(f"now={experiment.manager.now}")
     for node_id, node in sorted(experiment.nodes.items()):
-        totals = {
-            name: sum(
-                sample.value for sample in node.observations.metric_samples(name)
-            )
-            for name in COUNTERS
-        }
-        parts = [f"{name}={value:.0f}" for name, value in totals.items() if value]
-        if node.observations.metric_samples("backlog_messages"):
-            parts.append(f"backlog={node.recent_metrics()['backlog_messages']:.0f}")
-        print(f"{node_id}: {', '.join(parts)}")
+        print(f"{node_id}: {summarize(node)}")
 
-    kafka = experiment.node("kafka")
+    lag = experiment.manager.series_samples("kafka", "kafka_consumergroup_lag")
     print(
-        "kafka backlog per second:",
-        [
-            (window.start, window.last)
-            for window in kafka.observations.metric_windows("backlog_messages")
-        ][-10:],
+        "kafka consumer lag (last 10 ticks):",
+        [(sample.timestamp, sample.value) for sample in lag[-10:]],
     )
 
     output_dir = Path(__file__).parent / "plots/pipeline"

@@ -47,17 +47,11 @@ def make_world(rate, tick, *, batch_size=1, start=0.0, stop=None, retry=None, si
 
 
 def generated(producer: TrafficProducer) -> float:
-    return sum(
-        sample.value
-        for sample in producer.observations.metric_samples("generated_messages")
-    )
+    return producer.generated
 
 
 def accepted(node: Node) -> float:
-    return sum(
-        sample.value
-        for sample in node.observations.metric_samples("accepted_messages")
-    )
+    return node.usage.messages
 
 
 def test_total_traffic_is_independent_of_tick_duration():
@@ -106,8 +100,11 @@ def test_producer_retries_rejected_traffic_using_its_task():
 
     manager.run(3)  # t=1 rejects, t=2 accepts the retry
 
-    metrics = producer.recent_metrics()
-    assert metrics["retried_messages"] == 5
-    assert "dropped_messages" not in metrics
-    assert metrics["confirmed_messages"] == 5
+    assert sink.received[-1] == (2.0, "request", 5, 5)
+    logs = producer.recent_logs()
+    assert any(
+        log.message == "retry_scheduled" and log.fields["rejected"] == 5
+        for log in logs
+    )
+    assert not any(log.message == "work_dropped" for log in logs)
     assert len(producer.task("request")) == 0
