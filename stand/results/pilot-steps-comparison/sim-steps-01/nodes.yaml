@@ -1,0 +1,56 @@
+nodes:
+  backend:
+    observation:
+      retention: 120.0
+      window: 1.0
+    params:
+      capacity_per_instance_per_tick: 40
+      cpu_per_message: 0.01
+      ram_bytes_per_message: 2048
+    resources:
+      cpu_per_instance: 1.0
+      instances: 5
+      network_per_instance: 200000
+      ram_per_instance: 1000000
+    type: dummy
+  consumer:
+    params:
+      capacity_per_instance_per_tick: 150
+      cpu_per_message: 0.01
+      ram_bytes_per_message: 2048
+    resources:
+      cpu_per_instance: 1.0
+      instances: 2
+      network_per_instance: 100000
+      ram_per_instance: 1000000
+    type: dummy
+  kafka:
+    observation:
+      retention: 120.0
+      window: 1.0
+    params:
+      cpu_per_message: 0.002
+      ram_bytes_per_message: 1024
+      read_capacity_per_instance_per_tick: 50
+      read_interaction: topic_read
+      write_capacity_per_instance_per_tick: 400
+      write_interaction: topic_write
+    resources:
+      cpu_per_instance: 1.0
+      disk_per_instance: 2000000
+      instances: 3
+      network_per_instance: 500000
+      ram_per_instance: 2000000
+    type: kafka
+  postgres:
+    params:
+      capacity_per_instance_per_tick: 500
+      cpu_per_message: 0.01
+      disk_bytes_per_message: 1024
+      ram_bytes_per_message: 4096
+    resources:
+      cpu_per_instance: 2.0
+      disk_per_instance: 10000000
+      instances: 1
+      ram_per_instance: 4000000
+    type: dummy

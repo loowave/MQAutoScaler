@@ -1,0 +1,11 @@
+{
+  "run_id": "sim-steps-01",
+  "backend": "sim",
+  "simulator_revision": "3f4a3153f8421418d83b358181201d6b25cf0522",
+  "profile_sha256": "8a6bdce4ea12ed40064d0546d4a6ce453ba800d081c3e166ed9440dbbdbf49ee",
+  "end_s": 215,
+  "step_s": 5,
+  "window_s": 30,
+  "tick_s": 1,
+  "calibrated_read_capacity_rps": null
+}
