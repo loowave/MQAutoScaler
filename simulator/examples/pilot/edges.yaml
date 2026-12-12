@@ -1,0 +1,15 @@
+edges:
+  - id: ingest_to_kafka
+    from: ingest
+    to: kafka
+    interaction: topic_write
+
+  - id: kafka_to_enricher
+    from: kafka
+    to: enricher
+    interaction: topic_read
+
+  - id: enricher_to_postgres
+    from: enricher
+    to: postgres
+    interaction: db_write

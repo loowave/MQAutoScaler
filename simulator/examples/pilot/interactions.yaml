@@ -1,0 +1,27 @@
+# Pilot request path: load -> ingest -> Kafka events-raw -> enricher -> Postgres.
+# Delays are zero: a service publishes on the tick after it accepts the request,
+# because work scheduled during delivery is eligible only on a later tick.
+interactions:
+  publish:
+    caused:
+      - interaction: topic_write
+        profile:
+          bytes_per_message: 256
+
+  topic_write:
+    caused:
+      - interaction: topic_read
+        profile:
+          bytes_per_message: 256
+
+  topic_read:
+    caused:
+      - interaction: db_write
+        profile:
+          bytes_per_message: 512
+          retry:
+            delay: 0.5
+            max_attempts: 3
+            expires_after: 10.0
+
+  db_write: {}
