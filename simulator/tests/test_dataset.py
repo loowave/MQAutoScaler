@@ -100,6 +100,20 @@ def test_non_numeric_values_are_reported(tmp_path):
         read_dataset(path)
 
 
+def test_empty_values_are_treated_as_missing(tmp_path):
+    path = tmp_path / "run.csv"
+    path.write_text(
+        "run_id,backend,t_offset_s,metric,value\n"
+        "run,stand,0,a,1\n"
+        "run,stand,5,a,\n",
+        encoding="utf-8",
+    )
+
+    loaded = read_dataset(path)
+
+    assert [(item.t_offset_s, item.value) for item in loaded] == [(0.0, 1.0)]
+
+
 def test_unsupported_suffixes_are_rejected(tmp_path):
     with pytest.raises(DatasetError, match="unsupported dataset suffix"):
         write_dataset(tmp_path / "run.txt", [record("a", 1.0)])

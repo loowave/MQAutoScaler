@@ -1,0 +1,21 @@
+{
+  "batch_size": 10,
+  "bytes_per_message": 512,
+  "capacity_reference_rps": 103.0,
+  "columns": [
+    "publish"
+  ],
+  "description": "30 s blocks cycling through 70/120/90/160/60/140 rps with 10% uniform noise; exercises transitions and near-capacity control.",
+  "duration_s": 900,
+  "formula": "30 s blocks from [70, 120, 90, 160, 60, 140], +/-10% noise",
+  "mean_rps": 106.456,
+  "name": "bursty-mixed",
+  "peak_rps": 175.071,
+  "profile_sha256": "aa6dccb90410d8d1b9044528e172b02681364e9b839bba970e04b04a8ce2ea93",
+  "role": "validation",
+  "seed": 16,
+  "suggested_drain_s": 120,
+  "tick_s": 1.0,
+  "total_requests": 95810,
+  "warmup_s": 30
+}

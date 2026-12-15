@@ -1,0 +1,25 @@
+{
+  "batch_size": 10,
+  "bytes_per_message": 512,
+  "capacity_reference_rps": 103.0,
+  "columns": [
+    "publish"
+  ],
+  "description": "30 min at 0.85 x capacity (87.55 rps) to detect slow drift: table/index growth, GC, Kafka segment rolls, pool behaviour.",
+  "duration_s": 1800,
+  "formula": "0.85*capacity for 1800 s",
+  "load_factor_reference_rps": 103.0,
+  "load_factors": [
+    0.85
+  ],
+  "mean_rps": 87.55,
+  "name": "long-steady",
+  "peak_rps": 87.55,
+  "profile_sha256": "7239e40a0e8cd34204f492e38276789a7661ab17f7b065a97467175af764f360",
+  "role": "validation",
+  "seed": 20,
+  "suggested_drain_s": 60,
+  "tick_s": 1.0,
+  "total_requests": 157590,
+  "warmup_s": 30
+}

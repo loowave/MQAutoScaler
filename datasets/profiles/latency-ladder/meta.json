@@ -1,0 +1,31 @@
+{
+  "batch_size": 10,
+  "bytes_per_message": 512,
+  "capacity_reference_rps": 103.0,
+  "columns": [
+    "publish"
+  ],
+  "description": "Warm-up gap, then seven 100 s steady plateaus at 0.2, 0.4, 0.6, 0.75, 0.85, 0.9 and 0.95 x capacity with 30 s zero gaps. Identifies base_ms and queue_coefficient across low-to-high load.",
+  "duration_s": 910,
+  "formula": "30 s gap; 7 x (100 s at factor*capacity + 30 s gap), factors [0.2, 0.4, 0.6, 0.75, 0.85, 0.9, 0.95]",
+  "load_factor_reference_rps": 103.0,
+  "load_factors": [
+    0.2,
+    0.4,
+    0.6,
+    0.75,
+    0.85,
+    0.9,
+    0.95
+  ],
+  "mean_rps": 52.632,
+  "name": "latency-ladder",
+  "peak_rps": 97.85,
+  "profile_sha256": "ad80fd33a3a04ea9661193bc4297ae447a3a01edd29d22f7d3f5eddc9cf2103b",
+  "role": "fit",
+  "seed": 17,
+  "suggested_drain_s": 60,
+  "tick_s": 1.0,
+  "total_requests": 47895,
+  "warmup_s": 30
+}

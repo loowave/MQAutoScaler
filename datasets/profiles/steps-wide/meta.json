@@ -1,0 +1,21 @@
+{
+  "batch_size": 10,
+  "bytes_per_message": 512,
+  "capacity_reference_rps": 103.0,
+  "columns": [
+    "publish"
+  ],
+  "description": "Four 150 s plateaus at 40, 80, 110 and 150 rps, then 300 s at 60. Covers below, near and above the measured capacity.",
+  "duration_s": 900,
+  "formula": "40/80/110/150 rps, 150 s each, then 60 rps",
+  "mean_rps": 83.333,
+  "name": "steps-wide",
+  "peak_rps": 150.0,
+  "profile_sha256": "4279ca582f025e5578aa7252233511321ed13dc27d84ba22228d2e732d6c4ee4",
+  "role": "fit",
+  "seed": 13,
+  "suggested_drain_s": 90,
+  "tick_s": 1.0,
+  "total_requests": 75000,
+  "warmup_s": 30
+}

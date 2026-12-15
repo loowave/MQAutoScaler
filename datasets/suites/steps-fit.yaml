@@ -1,0 +1,10 @@
+# Example suite spec: run the fit-role profiles on the pilot graph.
+# Paths are resolved relative to this spec file.
+scenario: pilot-fit
+graph: ../../simulator/examples/pilot
+profiles: ../profiles/*
+role: fit
+seeds: [1]
+out: ../runs
+dashboard: false
+workers: 2

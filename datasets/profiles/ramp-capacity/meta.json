@@ -1,0 +1,21 @@
+{
+  "batch_size": 10,
+  "bytes_per_message": 512,
+  "capacity_reference_rps": 103.0,
+  "columns": [
+    "publish"
+  ],
+  "description": "Linear ramp 20 -> 160 rps over 10 min, then 5 min at 160. Crosses the stand's ~103/s write capacity around 6 min.",
+  "duration_s": 900,
+  "formula": "rate(t) = 20 + 140 * min(t, 600) / 600",
+  "mean_rps": 113.256,
+  "name": "ramp-capacity",
+  "peak_rps": 160.0,
+  "profile_sha256": "6087e4a646a07826ddf74350006d72773dffa4bb0900bf3ad57f77d906585a3d",
+  "role": "validation",
+  "seed": 11,
+  "suggested_drain_s": 240,
+  "tick_s": 1.0,
+  "total_requests": 101930,
+  "warmup_s": 30
+}

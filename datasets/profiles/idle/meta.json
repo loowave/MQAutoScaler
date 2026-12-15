@@ -1,0 +1,25 @@
+{
+  "batch_size": 10,
+  "bytes_per_message": 512,
+  "capacity_reference_rps": 103.0,
+  "columns": [
+    "publish"
+  ],
+  "description": "Zero load for 5 min: baseline for idle ratios, connection counts and background CPU.",
+  "duration_s": 300,
+  "formula": "0 rps for 300 s",
+  "load_factor_reference_rps": 103.0,
+  "load_factors": [
+    0.0
+  ],
+  "mean_rps": 0.0,
+  "name": "idle",
+  "peak_rps": 0.0,
+  "profile_sha256": "6005e306a24b8a55a03301c5fe6a742bf15265cc3765d6270062a55be4f3c1d5",
+  "role": "fit",
+  "seed": 21,
+  "suggested_drain_s": 30,
+  "tick_s": 1.0,
+  "total_requests": 0,
+  "warmup_s": 30
+}

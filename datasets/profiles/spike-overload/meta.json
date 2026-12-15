@@ -1,0 +1,21 @@
+{
+  "batch_size": 10,
+  "bytes_per_message": 512,
+  "capacity_reference_rps": 103.0,
+  "columns": [
+    "publish"
+  ],
+  "description": "Steady 60 rps with a 30 s spike to 220 and a second spike to 150, separated by recovery windows.",
+  "duration_s": 600,
+  "formula": "60 | 220 for 30 s | 60 | 150 for 30 s | 60",
+  "mean_rps": 72.5,
+  "name": "spike-overload",
+  "peak_rps": 220.0,
+  "profile_sha256": "ffa18a0188f57c52cac70db5adc745a644b60f3d0c5e8c697d88e71a0a37b0a4",
+  "role": "validation",
+  "seed": 12,
+  "suggested_drain_s": 120,
+  "tick_s": 1.0,
+  "total_requests": 43500,
+  "warmup_s": 30
+}

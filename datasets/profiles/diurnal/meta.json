@@ -1,0 +1,21 @@
+{
+  "batch_size": 10,
+  "bytes_per_message": 512,
+  "capacity_reference_rps": 103.0,
+  "columns": [
+    "publish"
+  ],
+  "description": "30 min sinusoidal day shape, 40-140 rps around a 90 rps mean, with small Gaussian noise.",
+  "duration_s": 1800,
+  "formula": "90 + 50 sin(2*pi*t/1800 - pi/2) + N(0, 3), clipped [10, 160]",
+  "mean_rps": 90.058,
+  "name": "diurnal",
+  "peak_rps": 146.938,
+  "profile_sha256": "40de8e5000ce7b32300efeb031c7a0f7e5cbbab6cabab8a3b36a55472eaa08a0",
+  "role": "fit",
+  "seed": 14,
+  "suggested_drain_s": 90,
+  "tick_s": 1.0,
+  "total_requests": 162105,
+  "warmup_s": 30
+}
