@@ -1,0 +1,134 @@
+{
+  "trained_at": "2026-12-14T11:45:49+00:00",
+  "training_data": "Exathlon: 93 прогона Spark Streaming, ~650 часов, 109 размеченных сбоев",
+  "sklearn_version": "1.9.1",
+  "models": [
+    {
+      "name": "overload",
+      "version": "1.0.0",
+      "task": "Начнётся ли перегрузка (очередь ≥ 10 пачек не меньше минуты) в ближайшие 5 минут",
+      "algorithm": "Логистическая регрессия, C = 3e-05, веса классов, признаки в шкале sign·log(1+|x|)",
+      "file": "overload.joblib",
+      "features": [
+        "rho_mean_60",
+        "rho_mean_120",
+        "rho_mean_300",
+        "rho_mean_600",
+        "rho_rule_2min",
+        "rho_max_120",
+        "rho_trend",
+        "stall_120",
+        "queue_now",
+        "queue_max_120",
+        "queue_slope_300",
+        "wait_rel_120",
+        "in_ratio_60",
+        "in_ratio_300",
+        "in_trend",
+        "out_in_ratio_120",
+        "lag_batches",
+        "lag_growth_120",
+        "cpu_share_120",
+        "cpu_share_delta",
+        "exec_cpu_ratio",
+        "node_cpu_max_120",
+        "node_cpu_delta",
+        "heap_delta_300",
+        "gc_ratio",
+        "n_exec",
+        "n_exec_drop",
+        "interval_s"
+      ],
+      "classes": [
+        "no_overload",
+        "overload"
+      ],
+      "threshold": 0.932095,
+      "trained_at": "2026-12-14T11:45:49+00:00",
+      "metrics": [
+        {
+          "name": "pr_auc",
+          "value": 0.3454,
+          "description": "PR-AUC вне выборки, деление по прогонам"
+        },
+        {
+          "name": "roc_auc",
+          "value": 0.9562,
+          "description": "ROC-AUC вне выборки, деление по прогонам"
+        },
+        {
+          "name": "rule_pr_auc",
+          "value": 0.3256,
+          "description": "PR-AUC правила ρ > 0,9 для сравнения"
+        },
+        {
+          "name": "recall_at_threshold",
+          "value": 0.4875,
+          "description": "доля точек перед перегрузкой с тревогой"
+        },
+        {
+          "name": "false_alarms_per_hour",
+          "value": 0.1207,
+          "description": "ложных тревог в час при пороге"
+        },
+        {
+          "name": "positive_share",
+          "value": 0.0022,
+          "description": "доля точек с перегрузкой впереди"
+        }
+      ]
+    },
+    {
+      "name": "cause",
+      "version": "1.0.0",
+      "task": "Причина сбоя по изменению метрик за 3 минуты после начала относительно 10 минут до него",
+      "algorithm": "Многоклассовая логистическая регрессия (softmax), веса классов",
+      "file": "cause.joblib",
+      "features": [
+        "log2_in_rate",
+        "log2_rho",
+        "log2_exec_cpu_cores",
+        "log2_cpu_share",
+        "log2_node_cpu_max",
+        "log2_exec_heap_gb",
+        "log2_exec_gc_s",
+        "log2_n_exec",
+        "rho_after",
+        "rho_after_max",
+        "queue_after_max",
+        "n_exec_drop",
+        "n_exec_min_after",
+        "missing_after",
+        "no_input_share",
+        "node_cpu_after"
+      ],
+      "classes": [
+        "bursty_input",
+        "bursty_input_crash",
+        "cpu_contention",
+        "driver_failure",
+        "executor_failure",
+        "stalled_input"
+      ],
+      "threshold": null,
+      "trained_at": "2026-12-14T11:45:49+00:00",
+      "metrics": [
+        {
+          "name": "accuracy",
+          "value": 0.9691,
+          "description": "доля верных вне выборки, деление по прогонам"
+        },
+        {
+          "name": "macro_f1",
+          "value": 0.955,
+          "description": "macro-F1 вне выборки"
+        },
+        {
+          "name": "events",
+          "value": 97.0,
+          "description": "размеченных событий в обучении"
+        }
+      ]
+    }
+  ]
+}
