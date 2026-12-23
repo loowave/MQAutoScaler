@@ -233,6 +233,8 @@ def _read_parquet(source: Path) -> list[LongRecord]:
     label_names = sorted(columns - set(REQUIRED_COLUMNS))
     records: list[LongRecord] = []
     for row in table.to_pylist():
+        if row.get("value") is None or row.get("t_offset_s") is None:
+            continue
         labels = tuple(
             (name, str(row[name]))
             for name in label_names
