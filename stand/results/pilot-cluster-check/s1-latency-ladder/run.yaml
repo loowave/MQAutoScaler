@@ -1,0 +1,24 @@
+{
+  "run_id": "s1-latency-ladder",
+  "backend": "stand",
+  "scenario": "latency-ladder",
+  "profile_sha256": "ad80fd33a3a04ea9661193bc4297ae447a3a01edd29d22f7d3f5eddc9cf2103b",
+  "seed": 17,
+  "tick_s": 1,
+  "step_s": 5,
+  "start_utc": "2026-12-23T17:18:47.820510+00:00",
+  "end_utc": "2026-12-23T17:34:57.820510+00:00",
+  "profile_duration_s": 910,
+  "drain_s": 60,
+  "warmup_s": 70,
+  "initial_replicas": 2,
+  "scale_at": null,
+  "scale_to": null,
+  "kafka_partitions": 6,
+  "cpu_limits": {
+    "ingest": 1.5,
+    "enricher_per_replica": 0.5,
+    "kafka": 2,
+    "postgres": 1
+  }
+}

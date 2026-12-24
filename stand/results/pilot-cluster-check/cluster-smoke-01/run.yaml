@@ -1,0 +1,24 @@
+{
+  "run_id": "cluster-smoke-01",
+  "backend": "stand",
+  "scenario": "smoke",
+  "profile_sha256": "4900b608b0fd20be23c725f36961bad8c5c157c5b226352666be083916345988",
+  "seed": 1,
+  "tick_s": 1,
+  "step_s": 5,
+  "start_utc": "2026-12-23T16:51:49.368731+00:00",
+  "end_utc": "2026-12-23T16:52:23.368731+00:00",
+  "profile_duration_s": 4,
+  "drain_s": 30,
+  "warmup_s": 70,
+  "initial_replicas": 2,
+  "scale_at": null,
+  "scale_to": null,
+  "kafka_partitions": 6,
+  "cpu_limits": {
+    "ingest": 1.5,
+    "enricher_per_replica": 0.5,
+    "kafka": 2,
+    "postgres": 1
+  }
+}

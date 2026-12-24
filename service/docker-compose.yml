@@ -1,0 +1,31 @@
+# Сервис и PostgreSQL. Запуск: cp .env.example .env, вписать секреты, docker compose up --build
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: mqautoscaler
+      POSTGRES_USER: mqautoscaler
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?задайте POSTGRES_PASSWORD в .env}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mqautoscaler -d mqautoscaler"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  api:
+    build: .
+    environment:
+      DATABASE_URL: postgresql+psycopg://mqautoscaler:${POSTGRES_PASSWORD}@db:5432/mqautoscaler
+      JWT_SECRET: ${JWT_SECRET:?задайте JWT_SECRET в .env}
+      ACCESS_TOKEN_MINUTES: ${ACCESS_TOKEN_MINUTES:-60}
+      ADMIN_USERNAMES: ${ADMIN_USERNAMES:-}
+    ports:
+      - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  db-data:

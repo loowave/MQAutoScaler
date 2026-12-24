@@ -1,0 +1,33 @@
+{
+  "start": 1798044709.3687315,
+  "duration_s": 4,
+  "planned": 120,
+  "planned_by_second": [
+    20,
+    20,
+    40,
+    40
+  ],
+  "sent_by_second": [
+    20,
+    20,
+    40,
+    40
+  ],
+  "sent": 120,
+  "accepted_202": 120,
+  "rejected": 0,
+  "transport_errors": 0,
+  "dropped": 0,
+  "stored": 120,
+  "prometheus_counter_delta": {
+    "accepted": 120.0,
+    "lost": 0.0,
+    "evicted": 0.0
+  },
+  "lag_at_configured_end": 0.0,
+  "lag_after_recovery": 0.0,
+  "drained": true,
+  "metric_points": 1215,
+  "profile_exact": true
+}

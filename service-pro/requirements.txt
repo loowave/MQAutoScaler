@@ -1,0 +1,14 @@
+fastapi==0.168.0
+uvicorn==0.54.0
+sqlalchemy==2.1.10
+alembic==1.20.1
+pydantic==2.13.5
+pydantic-settings==2.16.4
+PyJWT==2.15.0
+python-multipart==0.0.32
+psycopg[binary]==3.3.10
+# версии ниже должны совпадать с теми, на которых обучены модели (см. models/registry.json)
+scikit-learn==1.9.1
+numpy==2.5.3
+scipy==1.18.1
+joblib==1.6.0

@@ -1,0 +1,95 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../data
+  - ../../platform
+patches:
+  - target:
+      kind: Service
+      name: filter|processor|showcase|mongodb|redis
+    patch: |-
+      $patch: delete
+      apiVersion: v1
+      kind: Service
+      metadata:
+        name: unused
+  - target:
+      kind: Deployment
+      name: filter|processor|showcase|redis
+    patch: |-
+      $patch: delete
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: unused
+  - target:
+      kind: StatefulSet
+      name: mongodb
+    patch: |-
+      $patch: delete
+      apiVersion: apps/v1
+      kind: StatefulSet
+      metadata:
+        name: mongodb
+  - target:
+      kind: Deployment
+      name: ingest
+    patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: ingest
+      spec:
+        replicas: 1
+        template:
+          spec:
+            containers:
+              - name: service
+                resources:
+                  requests: {cpu: "1500m", memory: 256Mi}
+                  limits: {cpu: "1500m", memory: 256Mi}
+  - target:
+      kind: Deployment
+      name: enricher
+    patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: enricher
+      spec:
+        replicas: 2
+        template:
+          spec:
+            containers:
+              - name: service
+                env:
+                  - {name: ROLE, value: processor}
+                  - {name: CONSUMER_GROUP, value: enricher}
+                  - {name: IN_TOPIC, value: events-raw}
+                  - {name: OUT_TOPIC, value: ""}
+                  - {name: PILOT_SEGMENT, value: pilot}
+                  - {name: WORK_MS, value: "8"}
+                  - {name: EXTERNAL_LATENCY_MS, value: "50"}
+                  - {name: EXTERNAL_FAIL_RATE, value: "0"}
+                  - {name: PG_POOL, value: "10"}
+                  - name: PG_PASSWORD
+                    valueFrom:
+                      secretKeyRef: {name: postgres, key: password}
+                  - name: PG_DSN
+                    value: postgresql://postgres:$(PG_PASSWORD)@postgres.data.svc.cluster.local:5432/platform
+  - target:
+      kind: StatefulSet
+      name: kafka
+    patch: |-
+      apiVersion: apps/v1
+      kind: StatefulSet
+      metadata:
+        name: kafka
+      spec:
+        template:
+          spec:
+            containers:
+              - name: kafka
+                resources:
+                  requests: {cpu: "2", memory: 1536Mi}
+                  limits: {cpu: "2", memory: 1536Mi}

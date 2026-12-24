@@ -1,0 +1,8 @@
+# Uncalibrated simulator runs for comparison on the same eleven profiles.
+scenario: pilot-baseline
+graph: ../../simulator/examples/pilot
+profiles: ../profiles
+seeds: [1]
+out: ../runs
+dashboard: false
+workers: 2
