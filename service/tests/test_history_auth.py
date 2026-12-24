@@ -1,3 +1,13 @@
+import time
+
+import jwt
+from fastapi.testclient import TestClient
+
+from app.core.config import get_settings
+from app.db.session import get_engine, get_sessionmaker
+from app.main import create_app
+
+
 def fill(client, overload_payload, calm_payload, cause_payload):
     for payload in (overload_payload, calm_payload, calm_payload, cause_payload, overload_payload):
         assert client.post("/forward", json=payload).status_code == 200
@@ -10,6 +20,28 @@ def test_history_pagination(client, overload_payload, calm_payload, cause_payloa
     assert len(page["items"]) == 2
     ids = [item["id"] for item in client.get("/history").json()["items"]]
     assert ids == sorted(ids, reverse=True)  # сначала новые
+
+
+def test_history_two_pages_without_gaps_or_repeats(client, overload_payload, calm_payload, cause_payload):
+    fill(client, overload_payload, calm_payload, cause_payload)
+    params = {"model": "overload"}  # сначала фильтр, потом страницы
+    everything = client.get("/history", params={**params, "limit": 100}).json()
+    first = client.get("/history", params={**params, "limit": 2, "offset": 0}).json()
+    second = client.get("/history", params={**params, "limit": 2, "offset": 2}).json()
+    assert everything["total"] == first["total"] == second["total"] == 4
+    ids = [item["id"] for page in (first, second) for item in page["items"]]
+    assert ids == [item["id"] for item in everything["items"]]  # без пропусков и повторов
+    assert len(set(ids)) == 4
+
+
+def test_history_empty_page_and_bad_pagination(client, overload_payload, calm_payload, cause_payload):
+    fill(client, overload_payload, calm_payload, cause_payload)
+    nothing = client.get("/history", params={"cause": "no_such_cause"}).json()
+    assert nothing["total"] == 0
+    assert nothing["items"] == []
+    assert client.get("/history", params={"offset": 100}).json()["items"] == []
+    for bad in ({"limit": 0}, {"limit": -1}, {"offset": -1}):
+        assert client.get("/history", params=bad).status_code == 422
 
 
 def test_history_filters(client, overload_payload, calm_payload, cause_payload):
@@ -32,6 +64,19 @@ def test_delete_requires_token(client, overload_payload):
     assert client.get("/history").json()["total"] == 1  # ничего не удалено
 
 
+def test_expired_token_401(client, admin_token, overload_payload):
+    client.post("/forward", json=overload_payload)
+    settings = get_settings()
+    expired = jwt.encode(
+        {"sub": "admin", "exp": int(time.time()) - 60},
+        settings.jwt_secret.get_secret_value(),
+        algorithm=settings.jwt_algorithm,
+    )
+    response = client.delete("/history", headers={"Authorization": f"Bearer {expired}"})
+    assert response.status_code == 401
+    assert client.get("/history").json()["total"] == 1  # ничего не удалено
+
+
 def test_clear_history_needs_admin_403(client, token, overload_payload):
     client.post("/forward", json=overload_payload)
     response = client.delete("/history", headers={"Authorization": f"Bearer {token}"})
@@ -46,6 +91,22 @@ def test_admin_clears_history(client, admin_token, overload_payload, cause_paylo
     assert client.delete("/history", params={"model": "cause"}, headers=auth).json() == {"deleted": 1}
     assert client.delete("/history", headers=auth).json() == {"deleted": 1}
     assert client.get("/history").json()["total"] == 0
+
+
+def test_deletion_survives_restart(client, admin_token, overload_payload, cause_payload):
+    client.post("/forward", json=overload_payload)
+    client.post("/forward", json=cause_payload)
+    auth = {"Authorization": f"Bearer {admin_token}"}
+    assert client.delete("/history", params={"model": "cause"}, headers=auth).json() == {"deleted": 1}
+
+    # «Перезапуск»: закрываем подключения, сбрасываем кеши и поднимаем приложение заново
+    get_engine().dispose()
+    for cached in (get_engine, get_sessionmaker, get_settings):
+        cached.cache_clear()
+    with TestClient(create_app()) as restarted:
+        history = restarted.get("/history").json()
+    assert history["total"] == 1
+    assert history["items"][0]["model"] == "overload"
 
 
 def test_user_deletes_one_record(client, token, overload_payload):
