@@ -1,0 +1,36 @@
+[project]
+name = "mqautoscaler-service-pro"
+version = "1.1.0"
+description = "MQAutoScaler PRO: инференс, эксперименты и сравнение стенда с эмулятором"
+requires-python = ">=3.12"
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 130
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+ignore = ["B008"]  # Depends(...) в аргументах: обычный приём FastAPI
+
+[tool.mypy]
+python_version = "3.12"
+plugins = ["pydantic.mypy"]
+files = ["app", "tests", "migrations", "training"]
+strict = true
+warn_unreachable = true
+
+[[tool.mypy.overrides]]
+# библиотеки без аннотаций типов
+module = ["sklearn.*", "joblib", "scipy.*"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+# фикстуры pytest передаются по имени; аннотировать каждый тест избыточно
+module = ["tests.*"]
+disallow_untyped_defs = false
+disallow_incomplete_defs = false
+disallow_untyped_calls = false
