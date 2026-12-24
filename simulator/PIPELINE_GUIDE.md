@@ -8,12 +8,12 @@ All commands below assume you are in the `simulator/` directory:
 
 ```bash
 uv sync
-.venv/bin/python examples/run_pipeline.py
+uv run python -m mqsim run examples/pipeline --ticks 30 --out runs/pipeline.csv
 ```
 
 ## The mental model
 
-Four YAML sections describe a pipeline:
+YAML sections describe a pipeline:
 
 | Section | Answers |
 | --- | --- |
@@ -21,7 +21,12 @@ Four YAML sections describe a pipeline:
 | `interactions` | What work exists, and what does accepting it cause? |
 | `nodes` | Who processes work, with how much capacity and resources? |
 | `edges` | For each caused interaction, who receives it? |
-| `producers` | Where does new traffic enter? |
+| `entrypoints` | Optional named inputs that dataset columns bind to by name |
+| `producers` | Where does new traffic enter (inline rates or a profile file)? |
+
+Node types `http`, `consumer` and `postgres` (in `mqsim.services`) mirror the
+pilot stand and emit Prometheus-style series; `dummy` and `kafka`/`queue` are
+the simpler resource/queue models used in the pipeline examples.
 
 Edges are the routing source of truth. An interaction definition never names a
 receiver; it only says "accepting `X` causes `Y` after `delay` seconds". When a
@@ -163,32 +168,33 @@ manager:
 Smaller ticks give finer interleaving; they do not change rates, because rates
 are defined in simulated seconds.
 
-## 6. Load, run and plot
+## 6. Load and run
 
 ```python
 from pathlib import Path
-from mqsim import Run
-from metric_plots import write_plots
+from mqsim import run_experiment
 
-run = Run.from_yaml(*sorted(Path("examples/pipeline").glob("*.yaml")))
-run.advance(30)
+result = run_experiment(
+    sorted(Path("examples/pipeline").glob("*.yaml")),
+    ticks=30,
+    run_id="pipeline",
+    out="runs/pipeline.csv",
+    dashboard=True,          # optional PNG
+)
 
-print(run.manager.now)
-print(run.node("kafka").recent_metrics())
-
-write_plots(run.manager, Path("examples/plots/mypipeline"))
+print(result.run.manager.now)
+print(result.run.node("kafka").recent_metrics())
 ```
 
-`load_experiment` / `Run.from_yaml` merge the files in the order given — merge
-files freely (manager/topology/workload splits are conventional, not required).
-After running, `manager.series` and `manager.usage` hold unpruned histories for
-plotting, while each node keeps its own retention-limited `observations`.
+`load_experiment` / `run_experiment` merge the files in the order given —
+merge files freely (manager/topology/workload splits are conventional, not
+required). After running, `manager.series` and `manager.usage` hold unpruned
+histories for plotting, while each node keeps its own retention-limited
+`observations`.
 
-`write_plots` writes one PNG per node: every labelled series recorded over
-simulated time plus `utilization_cpu/ram/disk/network` panels where capacity is
-configured. All executed ticks appear on the x-axis; ticks without a sample are
-zero-filled. Raw histogram observations are plotted at their last value per
-tick.
+`run_experiment(..., dashboard=True)` (or `python -m mqsim run --dashboard`)
+writes a six-panel PNG for the event-platform topology; dashboard drawing lives
+in `mqsim.dashboard`.
 
 ## Checklist
 
@@ -206,7 +212,7 @@ duplicate ids) raise `ConfigError` with the YAML file and key location.
 
 ## Going further
 
-- Change capacities/retention in a copy of `examples/pipeline2/` to reproduce
+- Change capacities/retention in a copy of `examples/pipeline_overloaded/` to reproduce
   overload and queue expiry.
 - Add a node type without touching the config schema:
 

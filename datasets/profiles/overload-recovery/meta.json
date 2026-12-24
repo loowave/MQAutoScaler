@@ -1,0 +1,26 @@
+{
+  "batch_size": 10,
+  "bytes_per_message": 512,
+  "capacity_reference_rps": 103.0,
+  "columns": [
+    "publish"
+  ],
+  "description": "240 s at 1.5 x capacity (154.5 rps) then 360 s at 0.6 x capacity (61.8 rps) instead of zero: drains while input continues.",
+  "duration_s": 600,
+  "formula": "1.5*capacity for 240 s, then 0.6*capacity for 360 s",
+  "load_factor_reference_rps": 103.0,
+  "load_factors": [
+    1.5,
+    0.6
+  ],
+  "mean_rps": 98.88,
+  "name": "overload-recovery",
+  "peak_rps": 154.5,
+  "profile_sha256": "671ae28fe1041dca4ea5fc9b15ae4dd368b68be7d4e3d9bd836216922f782e72",
+  "role": "validation",
+  "seed": 19,
+  "suggested_drain_s": 60,
+  "tick_s": 1.0,
+  "total_requests": 59328,
+  "warmup_s": 30
+}

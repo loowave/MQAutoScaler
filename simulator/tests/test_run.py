@@ -6,7 +6,7 @@ import csv
 import json
 from pathlib import Path
 
-from mqsim import Run, config_sha256, planned_ticks
+from mqsim import Run, config_sha256, planned_ticks, run_experiment
 from mqsim.cli import main
 from mqsim.dataset import LongRecord, write_dataset
 from mqsim.observations import normalize_labels
@@ -92,6 +92,17 @@ def test_raw_view_export_can_skip_the_manifest(tmp_path):
     assert not (tmp_path / "raw.manifest.json").exists()
 
 
+def test_run_experiment_returns_records_without_writing():
+    result = run_experiment(pilot_paths(), ticks=5, run_id="api")
+
+    assert result.ticks == 5
+    assert result.export is None
+    assert result.raw_export is None
+    assert result.dashboard is None
+    assert result.records()
+    assert result.run.ticks_executed == 5
+
+
 def test_cli_run_exports_a_dataset(tmp_path, capsys):
     target = tmp_path / "cli.csv"
 
@@ -114,6 +125,53 @@ def test_cli_run_exports_a_dataset(tmp_path, capsys):
     output = capsys.readouterr().out
     assert "ran 5 ticks" in output
     assert "wrote manifest" in output
+
+
+def test_cli_run_accepts_a_separate_dataset_and_dashboard_flag(tmp_path, capsys):
+    import pytest
+
+    pytest.importorskip("matplotlib")
+    dataset = tmp_path / "dataset"
+    dataset.mkdir()
+    (dataset / "profile.csv").write_text("5\n5\n5\n", encoding="utf-8")
+    (dataset / "producers.yaml").write_text(
+        "producers:\n"
+        "  - id: load\n"
+        "    profile:\n"
+        "      path: profile.csv\n"
+        "      columns:\n"
+        "        - name: publish\n"
+        "          node: backend\n"
+        "          interaction: client_request\n"
+        "    batch_size: 5\n"
+        "    bytes_per_message: 256\n",
+        encoding="utf-8",
+    )
+    pipeline_dir = Path(__file__).resolve().parents[1] / "examples" / "pipeline"
+    target = tmp_path / "dataset-run.csv"
+    dashboard = tmp_path / "dataset-run.png"
+
+    code = main(
+        [
+            "run",
+            str(pipeline_dir),
+            "--dataset",
+            str(dataset),
+            "--ticks",
+            "3",
+            "--out",
+            str(target),
+            "--dashboard",
+            "--dashboard-out",
+            str(dashboard),
+        ]
+    )
+
+    assert code == 0
+    assert target.exists()
+    assert dashboard.exists()
+    output = capsys.readouterr().out
+    assert "wrote dashboard" in output
 
 
 def test_cli_compare_writes_a_report(tmp_path, capsys):

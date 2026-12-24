@@ -15,7 +15,6 @@ assumes.
 
 from __future__ import annotations
 
-import dataclasses
 import math
 from dataclasses import dataclass
 from pathlib import Path
@@ -25,11 +24,16 @@ from .compare import DEFAULT_METRICS, ComparisonReport, compare_records, score
 from .config import (
     ConfigError,
     ExperimentConfig,
-    build_experiment,
-    load_config,
 )
 from .dataset import LongRecord, read_dataset
-from .run import Run, ticks_for
+from .run import (
+    DEFAULT_DRAIN_SECONDS,
+    apply_node_values,
+    build_run,
+    load_dataset_spec,
+    run_experiment,
+    ticks_for,
+)
 
 ParameterKey = tuple[str, str]
 
@@ -87,28 +91,11 @@ class FitResult:
 # ---------------------------------------------------------------------------
 
 
-def _coerce(declared, value: float):
-    """Keep the declared type: integer node params stay integers."""
-    if isinstance(declared, bool):
-        return bool(value)
-    if isinstance(declared, int):
-        return int(round(value))
-    return float(value)
-
-
 def apply_values(
     config: ExperimentConfig, values: Mapping[ParameterKey, float]
 ) -> ExperimentConfig:
     """Return a copy of ``config`` with node params replaced."""
-    nodes = dict(config.nodes)
-    for (node_id, param), value in values.items():
-        if node_id not in nodes:
-            raise ConfigError(f"fit parameter refers to unknown node {node_id!r}")
-        node_config = nodes[node_id]
-        params = dict(node_config.params)
-        params[param] = _coerce(params.get(param), value)
-        nodes[node_id] = dataclasses.replace(node_config, params=params)
-    return dataclasses.replace(config, nodes=nodes)
+    return apply_node_values(config, values)
 
 
 def materialize_values(
@@ -129,9 +116,10 @@ def run_sim(
     run_id: str = "sim",
 ) -> list[LongRecord]:
     """Build and run an experiment, then export its ``mq:*`` records."""
-    run = Run(build_experiment(apply_values(config, values)), run_id=run_id)
-    run.advance(ticks)
-    return run.records()
+    result = run_experiment(
+        config, overrides=values, ticks=ticks, run_id=run_id
+    )
+    return result.records()
 
 
 def evaluate(
@@ -312,18 +300,30 @@ def fit_files(
     config_paths: Sequence[str | Path],
     stand_path: str | Path,
     *,
+    dataset: str | Path | None = None,
     space: SearchSpace | None = None,
     ticks: int | None = None,
+    drain_seconds: float | None = None,
     metrics: Iterable[str] | None = DEFAULT_METRICS,
     weights: Mapping[str, float] | None = None,
     rounds: int = 2,
     on_evaluation: Callable[[Evaluation], None] | None = None,
 ) -> FitResult:
-    """Load a YAML configuration and a stand dataset, then fit."""
-    config = load_config(*config_paths)
+    """Load a graph config (with optional dataset) and a stand dataset, then fit."""
+    config = build_run(config_paths, dataset=dataset).config
     stand = read_dataset(stand_path, backend="stand")
     search = pilot_space(config) if space is None else space
-    horizon = ticks_for(config) if ticks is None else ticks
+    if ticks is None:
+        drain = drain_seconds
+        if drain is None and dataset is not None:
+            spec = load_dataset_spec(dataset)
+            if spec is not None and spec.drain_seconds is not None:
+                drain = spec.drain_seconds
+        if drain is None:
+            drain = DEFAULT_DRAIN_SECONDS
+        horizon = ticks_for(config, drain_seconds=drain)
+    else:
+        horizon = ticks
     return fit(
         config,
         stand,

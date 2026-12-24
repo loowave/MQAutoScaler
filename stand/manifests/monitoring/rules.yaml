@@ -323,7 +323,7 @@ spec:
         - record: mq:biz_processed:ratio_rate5m
           expr: |
             sum (rate(platform_events_processed_total{status="ok"}[5m]))
-            / (sum (rate(platform_events_received_total[5m])) - sum (rate(platform_events_filtered_total[5m])))
+            / (sum (rate(platform_events_received_total[5m])) - (sum (rate(platform_events_filtered_total[5m])) or vector(0)))
         - record: mq:biz_external_failures:ratio_rate1m
           expr: |
             sum (rate(platform_events_processed_total{status="failed"}[1m]))
@@ -353,17 +353,33 @@ spec:
       interval: 5s
       rules:
         - record: mq:load_rps:rate30s
-          expr: sum by (name) (rate(k6_http_reqs_total[30s]))
+          expr: |
+            sum by (name) (label_replace(rate(pilot_http_sent_total{namespace="load", service="pilot-load"}[30s]), "name", "$1", "exported_endpoint", "(.+)"))
+            or on (name) (sum by (name) (rate(k6_http_reqs_total[30s])) unless on (name)
+              sum by (name) (label_replace(rate(pilot_http_sent_total{namespace="load", service="pilot-load"}[30s]), "name", "$1", "exported_endpoint", "(.+)")))
         - record: mq:load_failed:ratio_rate30s
           expr: |
-            sum by (name) (rate(k6_http_reqs_total{expected_response="false"}[30s]) or rate(k6_http_reqs_total{expected_response="true"}[30s]) * 0)
-            / sum by (name) (rate(k6_http_reqs_total[30s]))
+            (
+              sum by (name) (label_replace(rate(pilot_http_results_total{namespace="load", service="pilot-load", result=~"rejected|transport_error"}[30s]), "name", "$1", "exported_endpoint", "(.+)"))
+              / on (name) sum by (name) (label_replace(rate(pilot_http_results_total{namespace="load", service="pilot-load"}[30s]), "name", "$1", "exported_endpoint", "(.+)"))
+            )
+            or on (name) (
+              sum by (name) (rate(k6_http_reqs_total{expected_response="false"}[30s]) or rate(k6_http_reqs_total{expected_response="true"}[30s]) * 0)
+              / sum by (name) (rate(k6_http_reqs_total[30s]))
+              unless on (name) sum by (name) (label_replace(rate(pilot_http_results_total{namespace="load", service="pilot-load"}[30s]), "name", "$1", "exported_endpoint", "(.+)"))
+            )
         - record: mq:load_availability:ratio_rate30s
           expr: 1 - mq:load_failed:ratio_rate30s
         - record: mq:load_latency_seconds:p95
-          expr: histogram_quantile(0.95, sum by (name) (rate(k6_http_req_duration_seconds[30s])))
+          expr: |
+            histogram_quantile(0.95, sum by (name, le) (label_replace(rate(pilot_http_duration_seconds_bucket{namespace="load", service="pilot-load"}[30s]), "name", "$1", "exported_endpoint", "(.+)")))
+            or on (name) (histogram_quantile(0.95, sum by (name) (rate(k6_http_req_duration_seconds[30s]))) unless on (name)
+              sum by (name) (label_replace(rate(pilot_http_duration_seconds_count{namespace="load", service="pilot-load"}[30s]), "name", "$1", "exported_endpoint", "(.+)")))
         - record: mq:load_dropped_iterations:rate30s
-          expr: sum (rate(k6_dropped_iterations_total[30s]))
+          expr: |
+            sum (rate(pilot_http_dropped_total{namespace="load", service="pilot-load"}[30s]))
+            or (sum (rate(k6_dropped_iterations_total[30s])) unless on ()
+              sum (rate(pilot_http_dropped_total{namespace="load", service="pilot-load"}[30s])))
         - record: mq:load_vus
           expr: sum (k6_vus)
 

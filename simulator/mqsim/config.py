@@ -114,7 +114,14 @@ class ConfigError(ValueError):
     """Raised when a YAML experiment configuration is invalid."""
 
 
-_TOP_LEVEL = {"manager", "interactions", "nodes", "edges", "producers"}
+_TOP_LEVEL = {
+    "manager",
+    "interactions",
+    "nodes",
+    "edges",
+    "entrypoints",
+    "producers",
+}
 _RESERVED_PARAMS = {
     "node_id",
     "interactions",
@@ -159,6 +166,15 @@ class EdgeConfig:
 
 
 @dataclass(frozen=True)
+class EntrypointConfig:
+    """A named graph input that workload dataset columns can bind to."""
+
+    name: str
+    node: str
+    interaction: str
+
+
+@dataclass(frozen=True)
 class ProfileConfig:
     """A workload profile file and the mapping from its columns to inputs."""
 
@@ -186,6 +202,7 @@ class ExperimentConfig:
     interactions: Mapping[str, Interaction] = field(default_factory=dict)
     nodes: Mapping[str, NodeConfig] = field(default_factory=dict)
     edges: tuple[EdgeConfig, ...] = ()
+    entrypoints: Mapping[str, EntrypointConfig] = field(default_factory=dict)
     producers: tuple[ProducerConfig, ...] = ()
 
 
@@ -228,6 +245,7 @@ def load_config(*paths: str | Path) -> ExperimentConfig:
     interactions_raw: dict[str, Any] = {}
     nodes_raw: dict[str, NodeConfig] = {}
     edges_raw: list[Any] = []
+    entrypoints_raw: dict[str, Any] = {}
     producers_raw: list[tuple[Path, Any]] = []
 
     for path in paths:
@@ -260,6 +278,10 @@ def load_config(*paths: str | Path) -> ExperimentConfig:
                 nodes_raw[node_id] = node
         if "edges" in data:
             edges_raw.extend(_list(data["edges"], f"{source}: edges"))
+        if "entrypoints" in data:
+            entrypoints_raw.update(
+                _mapping(data["entrypoints"], f"{source}: entrypoints")
+            )
         if "producers" in data:
             producers_raw.extend(
                 (source, item)
@@ -271,6 +293,7 @@ def load_config(*paths: str | Path) -> ExperimentConfig:
         interactions=_parse_interactions(interactions_raw),
         nodes=nodes_raw,
         edges=_parse_edges(edges_raw),
+        entrypoints=_parse_entrypoints(entrypoints_raw),
         producers=_parse_producers(producers_raw),
     )
     _validate(config)
@@ -440,6 +463,17 @@ def _validate(config: ExperimentConfig) -> None:
             raise ConfigError(
                 f"nodes.{node_id}: latency_from names unknown node "
                 f"{node_config.latency_from!r}"
+            )
+
+    for name, entrypoint in config.entrypoints.items():
+        if entrypoint.node not in config.nodes:
+            raise ConfigError(
+                f"entrypoints.{name}: unknown node {entrypoint.node!r}"
+            )
+        if entrypoint.interaction not in config.interactions:
+            raise ConfigError(
+                f"entrypoints.{name}: unknown interaction "
+                f"{entrypoint.interaction!r}"
             )
 
     seen_producers: set[str] = set()
@@ -662,6 +696,22 @@ def _parse_retry(raw: Any, where: str) -> RetryPolicy | None:
             else _number(expires_after, f"{where}.expires_after", minimum=0)
         ),
     )
+
+
+def _parse_entrypoints(raw: Mapping[str, Any]) -> dict[str, EntrypointConfig]:
+    """Parse named graph inputs used to bind workload dataset columns."""
+    entrypoints: dict[str, EntrypointConfig] = {}
+    for name, spec in _mapping(raw, "entrypoints").items():
+        key = _string(name, "entrypoint name")
+        where = f"entrypoints.{key}"
+        item = _mapping(spec, where)
+        _only_keys(item, {"node", "interaction"}, where)
+        entrypoints[key] = EntrypointConfig(
+            name=key,
+            node=_string(item.get("node"), f"{where}.node"),
+            interaction=_string(item.get("interaction"), f"{where}.interaction"),
+        )
+    return entrypoints
 
 
 def _parse_edges(raw: list[Any]) -> tuple[EdgeConfig, ...]:

@@ -1,0 +1,13 @@
+# infra-cp-mon has a 50 GB root disk. Reserve space for runtime, images and exports.
+prometheus:
+  prometheusSpec:
+    retention: 14d
+    retentionSize: 15GB
+    storageSpec:
+      volumeClaimTemplate:
+        spec:
+          storageClassName: stand-local
+          accessModes: [ReadWriteOnce]
+          resources:
+            requests:
+              storage: 20Gi

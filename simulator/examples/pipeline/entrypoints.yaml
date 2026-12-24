@@ -1,0 +1,4 @@
+entrypoints:
+  publish:
+    node: backend
+    interaction: client_request

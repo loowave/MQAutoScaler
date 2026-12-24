@@ -1,0 +1,12 @@
+[Unit]
+Description=Restrict pilot Kubernetes ports to private networks
+After=network.target
+Before=k3s.service k3s-agent.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/mq-pilot-private-ports
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

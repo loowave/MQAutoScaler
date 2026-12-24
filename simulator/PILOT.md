@@ -12,8 +12,10 @@ load (profile) -> ingest (HTTP front) -> kafka:events-raw -> enricher -> postgre
 
 `ingest` answers `202` once the broker acknowledges the write and `503` when the
 write is rejected.  `enricher` commits the offset only after the database
-accepts the row, so publish and completion rates are measured separately.  A
-drain window of 30 s is appended after the profile ends.
+accepts the row, so publish and completion rates are measured separately. A
+drain window is appended after the profile ends: `suggested_drain_s` from the
+dataset `meta.json` (or `--drain-seconds` if given), defaulting to 30 s when
+the dataset does not specify one.
 
 ## Input profile format (fixed)
 
@@ -23,8 +25,9 @@ The profile is shared with the stand and will not change:
 * Row `i` is the workload for simulator tick `i`; the first row feeds the first
   tick.
 * Field `j` is the request count for the `j`-th declared endpoint.
-* Column order and the node/interaction each column feeds are declared in the
-  simulator config, so the file stays data-only.
+* Column order and the node/interaction each column feeds are declared by
+  matching the dataset's `columns` (in `meta.json`) to named graph
+  `entrypoints`, so the file stays data-only.
 * Counts are non-negative integers.  Blank lines are ignored.
 * The tick length is `manager.tick`, not part of the file.
 
@@ -37,17 +40,19 @@ Example (`examples/pilot/profiles/steps.csv`, one endpoint):
 40
 ```
 
-declared as:
+declared by the graph `entrypoints` and the dataset `meta.json`:
 
 ```yaml
-producers:
-  - id: load
-    profile:
-      path: profiles/steps.csv      # relative to this YAML file
-      columns:
-        - name: publish
-          node: ingest
-          interaction: publish
+# graph config (e.g. examples/pilot/entrypoints.yaml)
+entrypoints:
+  publish:
+    node: ingest
+    interaction: publish
+```
+
+```json
+// dataset meta.json
+{"columns": ["publish"], "tick_s": 1.0, "suggested_drain_s": 120}
 ```
 
 A profile producer is open-loop: every request in a row is scheduled regardless
@@ -58,12 +63,9 @@ request, matching the stand's open-loop generator.
 ## Running the pilot
 
 ```bash
-python examples/run_pilot.py                    # runs/pilot-sim.csv (mq:* view)
-python examples/run_pilot.py --raw runs/raw.csv  # also the raw Prometheus view
-python examples/run_pilot.py --ticks 120
-
-# equivalent through the CLI, defaulting to examples/pilot/*.yaml
+# from simulator/; defaults to examples/pilot/*.yaml
 python -m mqsim run --ticks 120 --out runs/pilot.csv [--view raw]
+python -m mqsim run --ticks 120 --out runs/pilot.csv --dashboard
 ```
 
 The export is the long format shared with the stand:
@@ -128,7 +130,8 @@ bias and max error per series; `--label-key` changes the identity labels and the
 ## Fitting parameters
 
 ```bash
-python -m mqsim fit --stand stand.parquet --out runs/fit.json \
+python -m mqsim fit examples/pilot --dataset ../datasets/profiles/steps-wide \
+    --stand stand.parquet --out runs/fit.json \
     --write-sim runs/fit-sim.csv --report runs/fit-report.csv
 ```
 

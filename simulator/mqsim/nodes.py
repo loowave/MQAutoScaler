@@ -223,6 +223,7 @@ class QueueNode(Node):
         self._rebalance_recorded = False
         self._available_writes = self.write_capacity
         self.backlog_messages = 0
+        self.peak_backlog_messages = 0
         self.backlog_bytes = 0
         # Cumulative counts kept for inspection and tests; the exported
         # Prometheus counters remain the source of truth for datasets.
@@ -396,6 +397,8 @@ class QueueNode(Node):
             super()._add_caused_work(interaction_name, accepted, now, arrived_at)
             return
         self.backlog_messages += accepted.count
+        if self.backlog_messages > self.peak_backlog_messages:
+            self.peak_backlog_messages = self.backlog_messages
         self.backlog_bytes += accepted.total_bytes
         self._backlog.append(
             (now, accepted.count, accepted.bytes_per_message, arrived_at)

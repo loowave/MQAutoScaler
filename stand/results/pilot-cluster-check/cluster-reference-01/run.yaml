@@ -1,0 +1,24 @@
+{
+  "run_id": "cluster-reference-01",
+  "backend": "stand",
+  "scenario": "pilot-reference",
+  "profile_sha256": "979a542e914ecd0b779ceceab56b32a417ef5b9020f6d8a2ca048c4ef67b4acb",
+  "seed": 1,
+  "tick_s": 1,
+  "step_s": 5,
+  "start_utc": "2026-12-23T16:54:45.516568+00:00",
+  "end_utc": "2026-12-23T16:58:20.516568+00:00",
+  "profile_duration_s": 140,
+  "drain_s": 75,
+  "warmup_s": 70,
+  "initial_replicas": 2,
+  "scale_at": null,
+  "scale_to": null,
+  "kafka_partitions": 6,
+  "cpu_limits": {
+    "ingest": 1.5,
+    "enricher_per_replica": 0.5,
+    "kafka": 2,
+    "postgres": 1
+  }
+}

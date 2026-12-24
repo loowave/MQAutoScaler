@@ -95,6 +95,9 @@ edges:                                    # edges are the routing source of trut
   - {from: gateway, to: worker, interaction: backend_request}
   - {from: worker, to: gateway, interaction: backend_reply}
 
+entrypoints:                              # named inputs for dataset binding
+  publish: {node: gateway, interaction: ingress_request}
+
 producers:
   - id: client
     rate: 20.0                            # messages per simulated second
@@ -176,8 +179,10 @@ Key rules:
 ### Reference pipeline
 
 `examples/pipeline/*.yaml` builds a client → backend (5 instances) → Kafka
-(3 brokers) → consumer (2 instances) → Postgres flow, and
-`examples/run_pipeline.py` runs it. The queue is configured as:
+(3 brokers) → consumer (2 instances) → Postgres flow. Run it with
+`python -m mqsim run examples/pipeline --ticks 30 --out runs/pipeline.csv`
+(or `run_experiment("examples/pipeline", ticks=30)`). The queue is configured
+as:
 
 ```yaml
 kafka:
@@ -194,33 +199,63 @@ With a 180 msg/s client and 1 s ticks, five ticks produce: backend accepts 720,
 Kafka accepts 540 and drains 300 (backlog 240), the consumer accepts 300 and
 Postgres accepts 150. The suite in `tests/test_pipeline.py` pins these values.
 
-`examples/pipeline2/*.yaml` is the overloaded variant: Kafka accepts
+`examples/pipeline_overloaded/*.yaml` is the overloaded variant: Kafka accepts
 180 messages/tick but serves only 60, with `retention: 10.0`. The backlog
 plateaus at 1740 messages; from t=16 onwards Kafka expires 120 messages/tick
 while the consumer and Postgres process 60/tick. `tests/test_pipeline.py`
 pins those numbers too.
 
-`examples/metric_plots.py` contains the shared plotting helper. Both
-`examples/run_pipeline.py` and `examples/run_pipeline2.py` write one PNG per
-node (`examples/plots/pipeline/` and `examples/plots/pipeline2/` respectively),
-with a subplot per labelled series read from `manager.series` plus utilization
-panels for CPU, RAM, disk and network sourced from `manager.usage`. Raw
-histogram observations are shown as their last value per tick; every executed
-tick (`manager.tick_times`) appears on the x-axis, with zero filled in for
-ticks where a series recorded no sample.
+Optional dashboard drawing is provided by `mqsim.dashboard` through
+`run_experiment(..., dashboard=True)` / `python -m mqsim run --dashboard`, and
+raw series remain available on `manager.series` and `manager.usage` for custom
+plots.
 
 ## Runs, exports and the command line
 
 `Run` wraps a built experiment with planning, export and reproducibility
-bookkeeping:
+bookkeeping. A run combines three independent parts: a workload dataset, a
+service graph config, and the run call (with an optional dashboard flag):
 
 ```python
 from mqsim import Run
 
-run = Run.from_yaml(*sorted(Path("examples/pilot").glob("*.yaml")), run_id="pilot")
-run.advance(run.planned_ticks(drain_seconds=30.0))   # or run.run_to_end()
-result = run.export("runs/pilot.csv", view="mq")    # "mq" or "raw"
+run = Run.from_yaml(
+    "examples/pipeline/manager.yaml",
+    "examples/pipeline/interactions.yaml",
+    "examples/pipeline/nodes.yaml",
+    "examples/pipeline/edges.yaml",
+    dataset="../datasets/profiles/ramp-capacity",
+    run_id="ramp-capacity",
+)
+run.advance(run.planned_ticks(drain_seconds=240.0))   # or run.run_to_end()
+result = run.export("runs/ramp-capacity.csv", view="mq")    # "mq" or "raw"
 result.dataset, result.manifest_path, result.points, result.series
+run.draw_dashboard("runs/ramp-capacity.png")         # optional matplotlib chart
+```
+
+A dataset directory contains `meta.json` (with `columns`, `tick_s`,
+`suggested_drain_s`, `batch_size`, `bytes_per_message`) and `profile.csv`; its
+columns are matched by name to graph `entrypoints`. A workload YAML file or a
+directory with `producers.yaml` is also accepted. The run does not generate
+datasets — profile generators belong to the `datasets/` workspace. If
+`drain_seconds` is omitted, the dataset's `suggested_drain_s` is used, else
+30 s.
+
+The unified entry point used by the CLI and fitter is `run_experiment`:
+
+```python
+from mqsim import run_experiment
+
+result = run_experiment(
+    "examples/pipeline",                  # graph config file(s) or directory
+    dataset="../datasets/profiles/ramp-capacity",
+    run_id="ramp-capacity",
+    ticks=1140,                           # or omit to use planned_ticks + drain
+    out="runs/ramp-capacity.csv",         # optional export
+    view="mq",
+    dashboard=True,                       # optional PNG
+)
+result.run, result.ticks, result.export, result.raw_export, result.dashboard
 ```
 
 `planned_ticks` covers the last producer stop (or a 60 s horizon for an
@@ -230,16 +265,35 @@ default, `<stem>.manifest.json` next to it with the resolved configuration
 digest, profile hashes, git commit, tick count, seeds and point/series counts.
 
 The same paths are available from the CLI, which defaults to
-`examples/pilot/*.yaml`:
+`examples/pilot/*.yaml` when no config or dataset is given:
 
 ```bash
 python -m mqsim run --ticks 120 --out runs/pilot.csv
+python -m mqsim run examples/pilot \
+    --dataset ../datasets/profiles/ramp-capacity \
+    --out runs/ramp-capacity.csv --dashboard
+python -m mqsim suite ../datasets/suites/steps-fit.yaml
 python -m mqsim compare runs/stand.csv runs/pilot.csv --plot runs/plots
-python -m mqsim fit --stand runs/stand.csv --out runs/fit.json
+python -m mqsim fit --dataset ../datasets/profiles/steps-wide \
+    --stand runs/stand.csv --out runs/fit.json
 ```
 
-`tools/compare_runs.py` and `tools/fit_run.py` remain as deprecated wrappers
-around `compare` and `fit`.
+When `--dataset` is given with a graph directory, the directory's own
+`producers.yaml` is skipped in favour of the dataset's workload. A dataset
+directory with `meta.json` binds its `columns` to graph `entrypoints` by name;
+the dataset's `suggested_drain_s` is used when `--drain-seconds` is omitted.
+`--dashboard` draws `metrics.dashboard.png` next to the export unless
+`--dashboard-out` overrides it.
+
+`fit` also accepts `--dataset` (dataset meta/entrypoint binding, drain from
+`suggested_drain_s` unless `--drain-seconds` is given).
+
+`python -m mqsim suite <spec.yaml>` runs many profiles on one graph (see
+`mqsim/suite.py` and `datasets/README.md`), writes
+`<out>/<scenario>/sim/<run_id>/{metrics.csv,metrics.manifest.json,run.yaml,summary.json}`
+and `<out>/index.csv`, skips unchanged runs by config/profile hash, and
+supports parallel workers, `seeds`, `role` filtering and `overrides`.
+
 
 ## Interactions, caused work and tasks
 
@@ -326,9 +380,9 @@ The built-in nodes use a simple traffic cost model, configured through node
 
 All usage is per instance (divided by `resources.instances`). CPU, RAM and
 network are per-tick values reset in `prepare_tick()`; disk is a persistent
-level. The manager records an end-of-tick usage snapshot for every node, and
-`examples/metric_plots.py` adds `utilization_<resource>` panels whenever a
-resource has nonzero capacity and saw traffic.
+level. The manager records an end-of-tick usage snapshot for every node
+(`manager.usage`), and the optional dashboard uses `utilization` panels for
+CPU where capacity is configured.
 
 Each node owns an `ObservationStore`:
 

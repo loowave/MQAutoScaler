@@ -164,9 +164,14 @@ def _read_csv(source: Path) -> list[LongRecord]:
         ]
         records: list[LongRecord] = []
         for line_number, row in enumerate(reader, start=2):
+            raw_value = row.get("value")
+            raw_t_offset = row.get("t_offset_s")
+            if raw_value in (None, "") or raw_t_offset in (None, ""):
+                # Prometheus exports can contain gaps; treat empty as missing.
+                continue
             try:
-                t_offset = float(row["t_offset_s"])
-                value = float(row["value"])
+                t_offset = float(raw_t_offset)
+                value = float(raw_value)
             except (TypeError, ValueError):
                 raise DatasetError(
                     f"{source}:{line_number}: t_offset_s and value must be numbers"
@@ -228,6 +233,8 @@ def _read_parquet(source: Path) -> list[LongRecord]:
     label_names = sorted(columns - set(REQUIRED_COLUMNS))
     records: list[LongRecord] = []
     for row in table.to_pylist():
+        if row.get("value") is None or row.get("t_offset_s") is None:
+            continue
         labels = tuple(
             (name, str(row[name]))
             for name in label_names

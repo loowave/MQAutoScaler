@@ -1,0 +1,1 @@
+{"name": "smoke", "columns": ["publish"], "tick_s": 1.0, "duration_s": 4, "total_requests": 120, "suggested_drain_s": 30, "warmup_s": 30, "seed": 1, "profile_sha256": "4900b608b0fd20be23c725f36961bad8c5c157c5b226352666be083916345988"}

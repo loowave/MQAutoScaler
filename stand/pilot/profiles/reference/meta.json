@@ -1,0 +1,14 @@
+{
+  "name": "pilot-reference",
+  "role": "check",
+  "columns": [
+    "publish"
+  ],
+  "tick_s": 1.0,
+  "duration_s": 140,
+  "total_requests": 18025,
+  "suggested_drain_s": 75,
+  "warmup_s": 30,
+  "seed": 1,
+  "profile_sha256": "979a542e914ecd0b779ceceab56b32a417ef5b9020f6d8a2ca048c4ef67b4acb"
+}

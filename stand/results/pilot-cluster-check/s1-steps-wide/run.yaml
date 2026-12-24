@@ -1,0 +1,24 @@
+{
+  "run_id": "s1-steps-wide",
+  "backend": "stand",
+  "scenario": "steps-wide",
+  "profile_sha256": "4279ca582f025e5578aa7252233511321ed13dc27d84ba22228d2e732d6c4ee4",
+  "seed": 13,
+  "tick_s": 1,
+  "step_s": 5,
+  "start_utc": "2026-12-23T17:00:18.824338+00:00",
+  "end_utc": "2026-12-23T17:16:48.824338+00:00",
+  "profile_duration_s": 900,
+  "drain_s": 90,
+  "warmup_s": 70,
+  "initial_replicas": 2,
+  "scale_at": null,
+  "scale_to": null,
+  "kafka_partitions": 6,
+  "cpu_limits": {
+    "ingest": 1.5,
+    "enricher_per_replica": 0.5,
+    "kafka": 2,
+    "postgres": 1
+  }
+}

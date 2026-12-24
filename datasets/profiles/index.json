@@ -1,0 +1,262 @@
+[
+  {
+    "batch_size": 10,
+    "bytes_per_message": 512,
+    "capacity_reference_rps": 103.0,
+    "columns": [
+      "publish"
+    ],
+    "description": "Linear ramp 20 -> 160 rps over 10 min, then 5 min at 160. Crosses the stand's ~103/s write capacity around 6 min.",
+    "duration_s": 900,
+    "formula": "rate(t) = 20 + 140 * min(t, 600) / 600",
+    "mean_rps": 113.256,
+    "name": "ramp-capacity",
+    "peak_rps": 160.0,
+    "profile_sha256": "6087e4a646a07826ddf74350006d72773dffa4bb0900bf3ad57f77d906585a3d",
+    "role": "validation",
+    "seed": 11,
+    "suggested_drain_s": 240,
+    "tick_s": 1.0,
+    "total_requests": 101930,
+    "warmup_s": 30
+  },
+  {
+    "batch_size": 10,
+    "bytes_per_message": 512,
+    "capacity_reference_rps": 103.0,
+    "columns": [
+      "publish"
+    ],
+    "description": "Steady 60 rps with a 30 s spike to 220 and a second spike to 150, separated by recovery windows.",
+    "duration_s": 600,
+    "formula": "60 | 220 for 30 s | 60 | 150 for 30 s | 60",
+    "mean_rps": 72.5,
+    "name": "spike-overload",
+    "peak_rps": 220.0,
+    "profile_sha256": "ffa18a0188f57c52cac70db5adc745a644b60f3d0c5e8c697d88e71a0a37b0a4",
+    "role": "validation",
+    "seed": 12,
+    "suggested_drain_s": 120,
+    "tick_s": 1.0,
+    "total_requests": 43500,
+    "warmup_s": 30
+  },
+  {
+    "batch_size": 10,
+    "bytes_per_message": 512,
+    "capacity_reference_rps": 103.0,
+    "columns": [
+      "publish"
+    ],
+    "description": "Four 150 s plateaus at 40, 80, 110 and 150 rps, then 300 s at 60. Covers below, near and above the measured capacity.",
+    "duration_s": 900,
+    "formula": "40/80/110/150 rps, 150 s each, then 60 rps",
+    "mean_rps": 83.333,
+    "name": "steps-wide",
+    "peak_rps": 150.0,
+    "profile_sha256": "4279ca582f025e5578aa7252233511321ed13dc27d84ba22228d2e732d6c4ee4",
+    "role": "fit",
+    "seed": 13,
+    "suggested_drain_s": 90,
+    "tick_s": 1.0,
+    "total_requests": 75000,
+    "warmup_s": 30
+  },
+  {
+    "batch_size": 10,
+    "bytes_per_message": 512,
+    "capacity_reference_rps": 103.0,
+    "columns": [
+      "publish"
+    ],
+    "description": "30 min sinusoidal day shape, 40-140 rps around a 90 rps mean, with small Gaussian noise.",
+    "duration_s": 1800,
+    "formula": "90 + 50 sin(2*pi*t/1800 - pi/2) + N(0, 3), clipped [10, 160]",
+    "mean_rps": 90.058,
+    "name": "diurnal",
+    "peak_rps": 146.938,
+    "profile_sha256": "40de8e5000ce7b32300efeb031c7a0f7e5cbbab6cabab8a3b36a55472eaa08a0",
+    "role": "fit",
+    "seed": 14,
+    "suggested_drain_s": 90,
+    "tick_s": 1.0,
+    "total_requests": 162105,
+    "warmup_s": 30
+  },
+  {
+    "batch_size": 10,
+    "bytes_per_message": 512,
+    "capacity_reference_rps": 103.0,
+    "columns": [
+      "publish"
+    ],
+    "description": "120 rps for 4 min, then no input for 6 min. The queue must drain and the correct reaction is not to scale down.",
+    "duration_s": 600,
+    "formula": "120 rps for 240 s, then 0",
+    "mean_rps": 48.0,
+    "name": "input-stop",
+    "peak_rps": 120.0,
+    "profile_sha256": "c6e5490cfaf4584e9c7f0d462e604aafa8720a4c2aea804d2bb30493668fa0c0",
+    "role": "validation",
+    "seed": 15,
+    "suggested_drain_s": 150,
+    "tick_s": 1.0,
+    "total_requests": 28800,
+    "warmup_s": 30
+  },
+  {
+    "batch_size": 10,
+    "bytes_per_message": 512,
+    "capacity_reference_rps": 103.0,
+    "columns": [
+      "publish"
+    ],
+    "description": "30 s blocks cycling through 70/120/90/160/60/140 rps with 10% uniform noise; exercises transitions and near-capacity control.",
+    "duration_s": 900,
+    "formula": "30 s blocks from [70, 120, 90, 160, 60, 140], +/-10% noise",
+    "mean_rps": 106.456,
+    "name": "bursty-mixed",
+    "peak_rps": 175.071,
+    "profile_sha256": "aa6dccb90410d8d1b9044528e172b02681364e9b839bba970e04b04a8ce2ea93",
+    "role": "validation",
+    "seed": 16,
+    "suggested_drain_s": 120,
+    "tick_s": 1.0,
+    "total_requests": 95810,
+    "warmup_s": 30
+  },
+  {
+    "batch_size": 10,
+    "bytes_per_message": 512,
+    "capacity_reference_rps": 103.0,
+    "columns": [
+      "publish"
+    ],
+    "description": "Warm-up gap, then seven 100 s steady plateaus at 0.2, 0.4, 0.6, 0.75, 0.85, 0.9 and 0.95 x capacity with 30 s zero gaps. Identifies base_ms and queue_coefficient across low-to-high load.",
+    "duration_s": 910,
+    "formula": "30 s gap; 7 x (100 s at factor*capacity + 30 s gap), factors [0.2, 0.4, 0.6, 0.75, 0.85, 0.9, 0.95]",
+    "load_factor_reference_rps": 103.0,
+    "load_factors": [
+      0.2,
+      0.4,
+      0.6,
+      0.75,
+      0.85,
+      0.9,
+      0.95
+    ],
+    "mean_rps": 52.632,
+    "name": "latency-ladder",
+    "peak_rps": 97.85,
+    "profile_sha256": "ad80fd33a3a04ea9661193bc4297ae447a3a01edd29d22f7d3f5eddc9cf2103b",
+    "role": "fit",
+    "seed": 17,
+    "suggested_drain_s": 60,
+    "tick_s": 1.0,
+    "total_requests": 47895,
+    "warmup_s": 30
+  },
+  {
+    "batch_size": 10,
+    "bytes_per_message": 512,
+    "capacity_reference_rps": 103.0,
+    "columns": [
+      "publish"
+    ],
+    "description": "Three 45 s plateaus at 1.1, 1.3 and 1.6 x front capacity (253/299/368 rps) separated by 90 s zero recovery periods after a 60 s warm-up gap. Exercises front admission, 503s and availability.",
+    "duration_s": 465,
+    "formula": "60 s gap; 3 x (45 s at factor*front_capacity + 90 s recovery), factors [1.1, 1.3, 1.6]",
+    "load_factor_reference_rps": 230.0,
+    "load_factors": [
+      1.1,
+      1.3,
+      1.6
+    ],
+    "mean_rps": 89.032,
+    "name": "front-saturation",
+    "peak_rps": 368.0,
+    "profile_sha256": "27e76508fbd1ac65e89ec5d00a33edc8689527fd80961557b583c398645f6133",
+    "role": "fit",
+    "seed": 18,
+    "suggested_drain_s": 120,
+    "tick_s": 1.0,
+    "total_requests": 41400,
+    "warmup_s": 30
+  },
+  {
+    "batch_size": 10,
+    "bytes_per_message": 512,
+    "capacity_reference_rps": 103.0,
+    "columns": [
+      "publish"
+    ],
+    "description": "240 s at 1.5 x capacity (154.5 rps) then 360 s at 0.6 x capacity (61.8 rps) instead of zero: drains while input continues.",
+    "duration_s": 600,
+    "formula": "1.5*capacity for 240 s, then 0.6*capacity for 360 s",
+    "load_factor_reference_rps": 103.0,
+    "load_factors": [
+      1.5,
+      0.6
+    ],
+    "mean_rps": 98.88,
+    "name": "overload-recovery",
+    "peak_rps": 154.5,
+    "profile_sha256": "671ae28fe1041dca4ea5fc9b15ae4dd368b68be7d4e3d9bd836216922f782e72",
+    "role": "validation",
+    "seed": 19,
+    "suggested_drain_s": 60,
+    "tick_s": 1.0,
+    "total_requests": 59328,
+    "warmup_s": 30
+  },
+  {
+    "batch_size": 10,
+    "bytes_per_message": 512,
+    "capacity_reference_rps": 103.0,
+    "columns": [
+      "publish"
+    ],
+    "description": "30 min at 0.85 x capacity (87.55 rps) to detect slow drift: table/index growth, GC, Kafka segment rolls, pool behaviour.",
+    "duration_s": 1800,
+    "formula": "0.85*capacity for 1800 s",
+    "load_factor_reference_rps": 103.0,
+    "load_factors": [
+      0.85
+    ],
+    "mean_rps": 87.55,
+    "name": "long-steady",
+    "peak_rps": 87.55,
+    "profile_sha256": "7239e40a0e8cd34204f492e38276789a7661ab17f7b065a97467175af764f360",
+    "role": "validation",
+    "seed": 20,
+    "suggested_drain_s": 60,
+    "tick_s": 1.0,
+    "total_requests": 157590,
+    "warmup_s": 30
+  },
+  {
+    "batch_size": 10,
+    "bytes_per_message": 512,
+    "capacity_reference_rps": 103.0,
+    "columns": [
+      "publish"
+    ],
+    "description": "Zero load for 5 min: baseline for idle ratios, connection counts and background CPU.",
+    "duration_s": 300,
+    "formula": "0 rps for 300 s",
+    "load_factor_reference_rps": 103.0,
+    "load_factors": [
+      0.0
+    ],
+    "mean_rps": 0.0,
+    "name": "idle",
+    "peak_rps": 0.0,
+    "profile_sha256": "6005e306a24b8a55a03301c5fe6a742bf15265cc3765d6270062a55be4f3c1d5",
+    "role": "fit",
+    "seed": 21,
+    "suggested_drain_s": 30,
+    "tick_s": 1.0,
+    "total_requests": 0,
+    "warmup_s": 30
+  }
+]

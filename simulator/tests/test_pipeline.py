@@ -10,15 +10,15 @@ from mqsim import Node, QueueNode, load_experiment
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 PIPELINE_DIR = REPO_ROOT / "examples" / "pipeline"
-PIPELINE2_DIR = REPO_ROOT / "examples" / "pipeline2"
+PIPELINE_OVERLOADED_DIR = REPO_ROOT / "examples" / "pipeline_overloaded"
 
 
 def load_pipeline():
     return load_experiment(*sorted(PIPELINE_DIR.glob("*.yaml")))
 
 
-def load_pipeline2():
-    return load_experiment(*sorted(PIPELINE2_DIR.glob("*.yaml")))
+def load_pipeline_overloaded():
+    return load_experiment(*sorted(PIPELINE_OVERLOADED_DIR.glob("*.yaml")))
 
 
 def dropped(node: Node) -> float:
@@ -117,7 +117,7 @@ def test_pipeline_drains_once_the_producer_stops():
 
 
 def test_overloaded_pipeline_expires_messages_from_kafka():
-    experiment = load_pipeline2()
+    experiment = load_pipeline_overloaded()
     backend = experiment.node("backend")
     kafka = experiment.node("kafka")
     consumer = experiment.node("consumer")

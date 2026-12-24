@@ -34,6 +34,7 @@ from pymongo import AsyncMongoClient
 from pymongo.errors import BulkWriteError
 
 ROLE = os.environ["ROLE"]
+CONSUMER_GROUP = os.getenv("CONSUMER_GROUP", ROLE)
 
 # Поведение компонента: ресурсоёмкость и размеры пулов.
 WORK_MS = float(os.getenv("WORK_MS", "2"))                  # CPU-время на запрос или сообщение
@@ -56,6 +57,7 @@ KAFKA_BOOTSTRAP = os.getenv("KAFKA_BOOTSTRAP", "kafka:9092")
 MONGO_URL = os.getenv("MONGO_URL", "mongodb://mongodb:27017")
 REDIS_URL = os.getenv("REDIS_URL", "redis://redis:6379")
 PG_DSN = os.getenv("PG_DSN", "")
+PILOT_SEGMENT = os.getenv("PILOT_SEGMENT")
 
 disable_created_metrics()
 
@@ -112,7 +114,7 @@ def init_series() -> None:
         BUSY.labels(IN_TOPIC)
         EVICTED.labels(IN_TOPIC)
         REBALANCES.labels(IN_TOPIC)
-        EVENTS_LOST.labels(ROLE)
+        EVENTS_LOST.labels(CONSUMER_GROUP)
         for result in ("ok", "error"):
             CONSUMED.labels(IN_TOPIC, result)
     if OUT_TOPIC:
@@ -120,6 +122,9 @@ def init_series() -> None:
             PRODUCED.labels(OUT_TOPIC, result)
     if ROLE == "ingest":
         EVENTS_REJECTED.labels("broker")
+        HTTP_REQUESTS.labels("/events", "POST", "202")
+        HTTP_REQUESTS.labels("/events", "POST", "503")
+        HTTP_LATENCY.labels("/events")
     if ROLE == "filter":
         for reason in ("rule", "duplicate"):
             EVENTS_FILTERED.labels(reason)
@@ -270,6 +275,9 @@ async def handle_process(event: dict, _delivery: str) -> None:
     EXTERNAL_LATENCY.observe(time.perf_counter() - start)
     status = "failed" if random.random() < EXTERNAL_FAIL_RATE else "ok"
 
+    segment = event.get("segment", PILOT_SEGMENT)
+    if segment is None:
+        raise ValueError("Missing event segment")
     received_at = datetime.fromtimestamp(event["received_ts"], timezone.utc)
     async with pg_connection() as conn:
         async with timed("postgres", "write_result"), conn.transaction():
@@ -277,7 +285,7 @@ async def handle_process(event: dict, _delivery: str) -> None:
                 """INSERT INTO events (id, tenant, type, segment, status, received_at)
                    VALUES ($1, $2, $3, $4, $5, $6)
                    ON CONFLICT (id) DO NOTHING RETURNING id""",
-                event["id"], event["tenant"], event["type"], event["segment"], status, received_at)
+                event["id"], event["tenant"], event["type"], segment, status, received_at)
             if inserted is None:
                 return  # повторная доставка после падения реплики: результат уже записан
             await conn.execute(
@@ -324,7 +332,7 @@ async def handle_with_retries(handler, message) -> None:
         except Exception:
             if attempt == HANDLER_RETRIES - 1:
                 CONSUMED.labels(IN_TOPIC, "error").inc()
-                EVENTS_LOST.labels(ROLE).inc()
+                EVENTS_LOST.labels(CONSUMER_GROUP).inc()
             else:
                 await asyncio.sleep(0.2 * 2 ** attempt)
     PROCESSING.labels(IN_TOPIC).observe(time.perf_counter() - start)
@@ -341,7 +349,7 @@ def count_evicted(offsets: dict, messages: list) -> None:
 
 async def run_consumer(handler, stop: asyncio.Event) -> None:
     offsets: dict = {}
-    consumer = AIOKafkaConsumer(bootstrap_servers=KAFKA_BOOTSTRAP, group_id=ROLE,
+    consumer = AIOKafkaConsumer(bootstrap_servers=KAFKA_BOOTSTRAP, group_id=CONSUMER_GROUP,
                                 enable_auto_commit=False, auto_offset_reset="earliest",
                                 metadata_max_age_ms=10000)
     await retry(consumer.start)

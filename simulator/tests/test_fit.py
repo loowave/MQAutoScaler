@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+import json
 import math
 from pathlib import Path
 
 import pytest
 
+from mqsim import run_experiment
+from mqsim.cli import main
 from mqsim.config import ConfigError, ExperimentConfig, NodeConfig, load_config
+from mqsim.dataset import LongRecord, write_dataset
 from mqsim.fit import (
     DerivedParameter,
     FitParameter,
@@ -148,3 +152,58 @@ def test_run_sim_exports_sim_records():
     assert records
     assert {record.backend for record in records} == {"sim"}
     assert {record.run_id for record in records} == {"sim"}
+
+
+def test_cli_fit_accepts_dataset_and_uses_meta_drain(tmp_path):
+    dataset = tmp_path / "tiny"
+    dataset.mkdir()
+    (dataset / "profile.csv").write_text("5\n5\n")
+    (dataset / "meta.json").write_text(
+        json.dumps(
+            {
+                "name": "tiny",
+                "columns": ["publish"],
+                "tick_s": 1.0,
+                "suggested_drain_s": 1,
+                "batch_size": 5,
+                "bytes_per_message": 256,
+            }
+        )
+    )
+    sim = run_experiment(PILOT_DIR, dataset=dataset, ticks=3, run_id="truth")
+    stand_records = [
+        LongRecord(
+            run_id="stand",
+            backend="stand",
+            t_offset_s=record.t_offset_s,
+            metric=record.metric,
+            value=record.value,
+            labels=record.labels,
+        )
+        for record in sim.records()
+    ]
+    stand_path = write_dataset(tmp_path / "stand.csv", stand_records)
+    out = tmp_path / "fit.json"
+
+    code = main(
+        [
+            "fit",
+            str(PILOT_DIR),
+            "--dataset",
+            str(dataset),
+            "--stand",
+            str(stand_path),
+            "--metric",
+            "mq:kafka_lag",
+            "--rounds",
+            "0",
+            "--out",
+            str(out),
+            "--quiet",
+        ]
+    )
+
+    assert code == 0
+    payload = json.loads(out.read_text())
+    assert payload["ticks"] == 3  # 2 load ticks + meta suggested_drain_s=1
+    assert payload["metrics"] == ["mq:kafka_lag"]
