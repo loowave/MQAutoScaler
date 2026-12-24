@@ -1,0 +1,515 @@
+[
+  {
+    "id": "misha-latency-ladder-n1",
+    "backend": "stand",
+    "profile": "latency-ladder",
+    "role": "fit",
+    "dataset_version": "ad80fd33a3a04ea9661193bc4297ae447a3a01edd29d22f7d3f5eddc9cf2103b",
+    "status": "completed",
+    "duration_s": 910,
+    "drain_s": 60,
+    "replicas": 1,
+    "kafka_partitions": 6,
+    "scale_at_s": null,
+    "scale_to": null,
+    "metrics": [
+      {
+        "name": "planned",
+        "value": 47895.0,
+        "unit": "count"
+      },
+      {
+        "name": "sent",
+        "value": 47895.0,
+        "unit": "count"
+      },
+      {
+        "name": "accepted_202",
+        "value": 47895.0,
+        "unit": "count"
+      },
+      {
+        "name": "stored",
+        "value": 47895.0,
+        "unit": "count"
+      },
+      {
+        "name": "dropped",
+        "value": 0.0,
+        "unit": "count"
+      },
+      {
+        "name": "rejected",
+        "value": 0.0,
+        "unit": "count"
+      },
+      {
+        "name": "transport_errors",
+        "value": 0.0,
+        "unit": "count"
+      },
+      {
+        "name": "metric_points",
+        "value": 34248.0,
+        "unit": "count"
+      },
+      {
+        "name": "lost",
+        "value": 0.0,
+        "unit": "count"
+      },
+      {
+        "name": "lag_at_configured_end",
+        "value": 7620.0,
+        "unit": "messages"
+      },
+      {
+        "name": "lag_after_recovery",
+        "value": 0.0,
+        "unit": "messages"
+      },
+      {
+        "name": "mq:load_rps:rate30s:mean",
+        "value": 50.67690275837743,
+        "unit": "requests/s"
+      },
+      {
+        "name": "mq:load_rps:rate30s:max",
+        "value": 97.88,
+        "unit": "requests/s"
+      },
+      {
+        "name": "mq:http_rps:rate30s:mean",
+        "value": 50.682539682539684,
+        "unit": "requests/s"
+      },
+      {
+        "name": "mq:http_rps:rate30s:max",
+        "value": 97.88,
+        "unit": "requests/s"
+      },
+      {
+        "name": "mq:load_failed:ratio_rate30s:mean",
+        "value": 0.0,
+        "unit": "ratio"
+      },
+      {
+        "name": "mq:load_failed:ratio_rate30s:max",
+        "value": 0.0,
+        "unit": "ratio"
+      },
+      {
+        "name": "mq:load_latency_seconds:p95:mean",
+        "value": 0.012683714068906764,
+        "unit": "s"
+      },
+      {
+        "name": "mq:load_latency_seconds:p95:max",
+        "value": 0.02223684210526316,
+        "unit": "s"
+      },
+      {
+        "name": "mq:http_latency_seconds:p95:mean",
+        "value": 0.009791997096733026,
+        "unit": "s"
+      },
+      {
+        "name": "mq:http_latency_seconds:p95:max",
+        "value": 0.00987472647702407,
+        "unit": "s"
+      },
+      {
+        "name": "mq:kafka_lag:mean",
+        "value": 3022.5714285714284,
+        "unit": "messages"
+      },
+      {
+        "name": "mq:kafka_lag:max",
+        "value": 10663.0,
+        "unit": "messages"
+      },
+      {
+        "name": "mq:kafka_produce_messages:rate30s:mean",
+        "value": 50.682539682539684,
+        "unit": "messages/s"
+      },
+      {
+        "name": "mq:kafka_produce_messages:rate30s:max",
+        "value": 97.92,
+        "unit": "messages/s"
+      },
+      {
+        "name": "mq:db_operations:rate30s:mean",
+        "value": 41.531050075079165,
+        "unit": "operations/s"
+      },
+      {
+        "name": "mq:db_operations:rate30s:max",
+        "value": 52.76,
+        "unit": "operations/s"
+      },
+      {
+        "name": "mq:biz_events_processed:rate1m:mean",
+        "value": 41.01203345269274,
+        "unit": "events/s"
+      },
+      {
+        "name": "mq:biz_events_processed:rate1m:max",
+        "value": 51.63636363636363,
+        "unit": "events/s"
+      },
+      {
+        "name": "mq:biz_end_to_end_seconds:p95:mean",
+        "value": 75.90966429825556,
+        "unit": "s"
+      },
+      {
+        "name": "mq:biz_end_to_end_seconds:p95:max",
+        "value": 288.48535376295627,
+        "unit": "s"
+      }
+    ]
+  },
+  {
+    "id": "misha-latency-ladder-n3",
+    "backend": "stand",
+    "profile": "latency-ladder",
+    "role": "fit",
+    "dataset_version": "ad80fd33a3a04ea9661193bc4297ae447a3a01edd29d22f7d3f5eddc9cf2103b",
+    "status": "completed",
+    "duration_s": 910,
+    "drain_s": 60,
+    "replicas": 3,
+    "kafka_partitions": 6,
+    "scale_at_s": null,
+    "scale_to": null,
+    "metrics": [
+      {
+        "name": "planned",
+        "value": 47895.0,
+        "unit": "count"
+      },
+      {
+        "name": "sent",
+        "value": 47895.0,
+        "unit": "count"
+      },
+      {
+        "name": "accepted_202",
+        "value": 47895.0,
+        "unit": "count"
+      },
+      {
+        "name": "stored",
+        "value": 47895.0,
+        "unit": "count"
+      },
+      {
+        "name": "dropped",
+        "value": 0.0,
+        "unit": "count"
+      },
+      {
+        "name": "rejected",
+        "value": 0.0,
+        "unit": "count"
+      },
+      {
+        "name": "transport_errors",
+        "value": 0.0,
+        "unit": "count"
+      },
+      {
+        "name": "metric_points",
+        "value": 34532.0,
+        "unit": "count"
+      },
+      {
+        "name": "lost",
+        "value": 0.0,
+        "unit": "count"
+      },
+      {
+        "name": "lag_at_configured_end",
+        "value": 0.0,
+        "unit": "messages"
+      },
+      {
+        "name": "lag_after_recovery",
+        "value": 0.0,
+        "unit": "messages"
+      },
+      {
+        "name": "mq:load_rps:rate30s:mean",
+        "value": 50.65021269841271,
+        "unit": "requests/s"
+      },
+      {
+        "name": "mq:load_rps:rate30s:max",
+        "value": 97.88,
+        "unit": "requests/s"
+      },
+      {
+        "name": "mq:http_rps:rate30s:mean",
+        "value": 50.68253968253969,
+        "unit": "requests/s"
+      },
+      {
+        "name": "mq:http_rps:rate30s:max",
+        "value": 97.88,
+        "unit": "requests/s"
+      },
+      {
+        "name": "mq:load_failed:ratio_rate30s:mean",
+        "value": 0.0,
+        "unit": "ratio"
+      },
+      {
+        "name": "mq:load_failed:ratio_rate30s:max",
+        "value": 0.0,
+        "unit": "ratio"
+      },
+      {
+        "name": "mq:load_latency_seconds:p95:mean",
+        "value": 0.012550627309668359,
+        "unit": "s"
+      },
+      {
+        "name": "mq:load_latency_seconds:p95:max",
+        "value": 0.023426829268292683,
+        "unit": "s"
+      },
+      {
+        "name": "mq:http_latency_seconds:p95:mean",
+        "value": 0.00984092105644113,
+        "unit": "s"
+      },
+      {
+        "name": "mq:http_latency_seconds:p95:max",
+        "value": 0.01705,
+        "unit": "s"
+      },
+      {
+        "name": "mq:kafka_lag:mean",
+        "value": 13.952380952380953,
+        "unit": "messages"
+      },
+      {
+        "name": "mq:kafka_lag:max",
+        "value": 49.0,
+        "unit": "messages"
+      },
+      {
+        "name": "mq:kafka_produce_messages:rate30s:mean",
+        "value": 50.682539682539684,
+        "unit": "messages/s"
+      },
+      {
+        "name": "mq:kafka_produce_messages:rate30s:max",
+        "value": 97.92,
+        "unit": "messages/s"
+      },
+      {
+        "name": "mq:db_operations:rate30s:mean",
+        "value": 50.66983365661074,
+        "unit": "operations/s"
+      },
+      {
+        "name": "mq:db_operations:rate30s:max",
+        "value": 99.0,
+        "unit": "operations/s"
+      },
+      {
+        "name": "mq:biz_events_processed:rate1m:mean",
+        "value": 50.67205405297946,
+        "unit": "events/s"
+      },
+      {
+        "name": "mq:biz_events_processed:rate1m:max",
+        "value": 98.18181818181819,
+        "unit": "events/s"
+      },
+      {
+        "name": "mq:biz_end_to_end_seconds:p95:mean",
+        "value": 0.4582320106804401,
+        "unit": "s"
+      },
+      {
+        "name": "mq:biz_end_to_end_seconds:p95:max",
+        "value": 0.7854166666666662,
+        "unit": "s"
+      }
+    ]
+  },
+  {
+    "id": "misha-steps-wide-n3",
+    "backend": "stand",
+    "profile": "steps-wide",
+    "role": "fit",
+    "dataset_version": "4279ca582f025e5578aa7252233511321ed13dc27d84ba22228d2e732d6c4ee4",
+    "status": "completed",
+    "duration_s": 900,
+    "drain_s": 90,
+    "replicas": 3,
+    "kafka_partitions": 6,
+    "scale_at_s": null,
+    "scale_to": null,
+    "metrics": [
+      {
+        "name": "planned",
+        "value": 75000.0,
+        "unit": "count"
+      },
+      {
+        "name": "sent",
+        "value": 75000.0,
+        "unit": "count"
+      },
+      {
+        "name": "accepted_202",
+        "value": 75000.0,
+        "unit": "count"
+      },
+      {
+        "name": "stored",
+        "value": 75000.0,
+        "unit": "count"
+      },
+      {
+        "name": "dropped",
+        "value": 0.0,
+        "unit": "count"
+      },
+      {
+        "name": "rejected",
+        "value": 0.0,
+        "unit": "count"
+      },
+      {
+        "name": "transport_errors",
+        "value": 0.0,
+        "unit": "count"
+      },
+      {
+        "name": "metric_points",
+        "value": 35250.0,
+        "unit": "count"
+      },
+      {
+        "name": "lost",
+        "value": 0.0,
+        "unit": "count"
+      },
+      {
+        "name": "lag_at_configured_end",
+        "value": 0.0,
+        "unit": "messages"
+      },
+      {
+        "name": "lag_after_recovery",
+        "value": 0.0,
+        "unit": "messages"
+      },
+      {
+        "name": "mq:load_rps:rate30s:mean",
+        "value": 77.33276573402418,
+        "unit": "requests/s"
+      },
+      {
+        "name": "mq:load_rps:rate30s:max",
+        "value": 150.04,
+        "unit": "requests/s"
+      },
+      {
+        "name": "mq:http_rps:rate30s:mean",
+        "value": 77.14507772020725,
+        "unit": "requests/s"
+      },
+      {
+        "name": "mq:http_rps:rate30s:max",
+        "value": 150.04,
+        "unit": "requests/s"
+      },
+      {
+        "name": "mq:load_failed:ratio_rate30s:mean",
+        "value": 0.0,
+        "unit": "ratio"
+      },
+      {
+        "name": "mq:load_failed:ratio_rate30s:max",
+        "value": 0.0,
+        "unit": "ratio"
+      },
+      {
+        "name": "mq:load_latency_seconds:p95:mean",
+        "value": 0.012237510417738918,
+        "unit": "s"
+      },
+      {
+        "name": "mq:load_latency_seconds:p95:max",
+        "value": 0.02347965335342879,
+        "unit": "s"
+      },
+      {
+        "name": "mq:http_latency_seconds:p95:mean",
+        "value": 0.009801395022019422,
+        "unit": "s"
+      },
+      {
+        "name": "mq:http_latency_seconds:p95:max",
+        "value": 0.009869102749638205,
+        "unit": "s"
+      },
+      {
+        "name": "mq:kafka_lag:mean",
+        "value": 48.05181347150259,
+        "unit": "messages"
+      },
+      {
+        "name": "mq:kafka_lag:max",
+        "value": 300.0,
+        "unit": "messages"
+      },
+      {
+        "name": "mq:kafka_produce_messages:rate30s:mean",
+        "value": 77.34404145077721,
+        "unit": "messages/s"
+      },
+      {
+        "name": "mq:kafka_produce_messages:rate30s:max",
+        "value": 150.04000000000002,
+        "unit": "messages/s"
+      },
+      {
+        "name": "mq:db_operations:rate30s:mean",
+        "value": 77.27810204576637,
+        "unit": "operations/s"
+      },
+      {
+        "name": "mq:db_operations:rate30s:max",
+        "value": 151.4,
+        "unit": "operations/s"
+      },
+      {
+        "name": "mq:biz_events_processed:rate1m:mean",
+        "value": 77.5498751866602,
+        "unit": "events/s"
+      },
+      {
+        "name": "mq:biz_events_processed:rate1m:max",
+        "value": 150.9090909090909,
+        "unit": "events/s"
+      },
+      {
+        "name": "mq:biz_end_to_end_seconds:p95:mean",
+        "value": 1.0655949452377438,
+        "unit": "s"
+      },
+      {
+        "name": "mq:biz_end_to_end_seconds:p95:max",
+        "value": 4.518660157743659,
+        "unit": "s"
+      }
+    ]
+  }
+]

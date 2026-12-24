@@ -45,3 +45,17 @@ def test_research_validation_and_storage(client):
     with get_sessionmaker()() as db:
         assert db.get(Experiment, "s1-steps-wide") is not None
         assert db.query(SimulatorComparison).count() == 101
+
+
+def test_replica_matrix(client):
+    assert client.get("/experiments").json()["total"] == 35
+    for run_id, replicas, stored in (
+        ("misha-steps-wide-n3", 3, 75000),
+        ("misha-latency-ladder-n1", 1, 47895),
+        ("misha-latency-ladder-n3", 3, 47895),
+    ):
+        body = client.get(f"/experiments/{run_id}/metrics").json()
+        assert body["experiment"]["replicas"] == replicas
+        values = {row["name"]: row["value"] for row in body["metrics"]}
+        assert values["stored"] == stored
+        assert values["lag_after_recovery"] == 0

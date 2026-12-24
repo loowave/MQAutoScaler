@@ -98,6 +98,7 @@ def main():
     parser.add_argument("--scale-at", type=int)
     parser.add_argument("--scale-to", type=int, choices=range(1, 7))
     parser.add_argument("--extra-drain-s", type=int, default=600)
+    parser.add_argument("--stand-commit", help="Git revision used to deploy the stand")
     args = parser.parse_args()
     if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,39}", args.run_id):
         parser.error("Invalid run ID")
@@ -207,7 +208,7 @@ def main():
             final_lag = value(prom, LAG)
         time.sleep(10)  # allow final counter scrapes
 
-        _, metric_points = export_metrics(prom, start, end, args.run_id, out)
+        metrics_path, metric_points = export_metrics(prom, start, end, args.run_id, out)
         print(f"{args.run_id}: exported {metric_points} Prometheus points", flush=True)
         if time.time() > end + 20 and lag_at_end != 0:
             extra = out / "extended"
@@ -221,17 +222,29 @@ def main():
         after = {key: value(prom, query) for key, query in COUNTERS.items()}
         delta = {key: (after[key] - before[key] if after[key] is not None and before[key] is not None
                        else None) for key in COUNTERS}
+        import pandas as pd
+
+        metrics = pd.read_parquet(metrics_path)
+        lag = metrics.loc[metrics["metric"] == "mq:kafka_lag"]
+        if not lag.empty:
+            lag = lag.loc[(lag["topic"] == "events-raw") & (lag["consumergroup"] == "enricher")]
+        peak_lag = lag["value"].max()
         summary = {**load, "stored": stored, "prometheus_counter_delta": delta,
                    "lag_at_configured_end": lag_at_end, "lag_after_recovery": final_lag,
+                   "peak_lag_in_configured_window": float(peak_lag) if pd.notna(peak_lag) else None,
                    "drained": final_lag == 0, "metric_points": metric_points,
                    "profile_exact": load["planned_by_second"] == load["sent_by_second"]}
         (out / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
         metadata = {
             "run_id": args.run_id, "backend": "stand", "scenario": meta["name"],
+            "profile": meta["name"], "scale": 1,
+            "overlay": "stand/manifests/overlays/pilot", "stand_commit": args.stand_commit,
+            "policy": "fixed_replicas" if args.scale_at is None else "scheduled_scale",
             "profile_sha256": meta["profile_sha256"], "seed": meta["seed"], "tick_s": 1,
             "step_s": 5, "start_utc": datetime.fromtimestamp(start, timezone.utc).isoformat(),
             "end_utc": datetime.fromtimestamp(end, timezone.utc).isoformat(),
-            "profile_duration_s": duration, "drain_s": suggested_drain, "warmup_s": warmup,
+            "profile_duration_s": duration, "drain_s": suggested_drain,
+            "warmup_s": int(meta.get("warmup_s", 30)), "pre_load_warmup_s": warmup,
             "initial_replicas": args.replicas, "scale_at": args.scale_at, "scale_to": args.scale_to,
             "kafka_partitions": 6, "cpu_limits": {"ingest": 1.5, "enricher_per_replica": 0.5,
                                                  "kafka": 2, "postgres": 1},

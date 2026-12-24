@@ -128,3 +128,13 @@ python -m mqsim suite ../datasets/suites/pilot-baseline.yaml
 ```
 
 После завершения серии `analyze_campaign.sh` обучит базовую логистическую модель роста Kafka lag на горизонте 60 секунд, сравнит её с трендом lag и подберёт общие параметры эмулятора на fit-профилях. Validation-профили используются для проверки качества. Результаты сохраняются в `datasets/runs/analysis/` (параметры, MAE, RMSE, bias и предсказания модели). Данные масштабирования используются для оценки реакции системы на изменение числа реплик.
+
+### Выгрузка для сравнения с эмулятором
+
+После основной серии на infra выполните три недостающих опыта для матрицы `steps-wide` и `latency-ladder` с 1, 2 и 3 обработчиками. Передайте ревизию, с которой развёрнут стенд.
+
+```bash
+nohup bash stand/pilot/run_replica_handoff.sh <stand-commit> > datasets/runs/misha-handoff.log 2>&1 < /dev/null &
+```
+
+Скрипт собирает `datasets/runs/misha-handoff.zip` после завершения прогонов. Из корня локального репозитория скачайте результаты командой `bash stand/pilot/sync_campaign.sh ubuntu@<infra> datasets/runs misha-handoff`. Архив сохраняет исходные Parquet, а CSV для `mqsim` использует общую метку `service=postgres` для операций `write_result`. В `runs.csv` указаны число реплик, лаг, потери и среднее значение сквозного p95 после прогрева.
